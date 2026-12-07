@@ -1,0 +1,40 @@
+# Issuer interno do exemplo, corrigido: o upstream põe o Certificate da CA no
+# namespace cert-manager enquanto o Issuer selfsigned vive em caddy-system — o
+# Certificate nunca fica Ready (issuerRef sem namespace resolve no próprio ns).
+# Aqui tudo mora em caddy-system.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: selfsigned
+  namespace: caddy-system
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: caddy-selfsigned-ca
+  namespace: caddy-system
+spec:
+  isCA: true
+  commonName: caddy-selfsigned-ca
+  secretName: caddy-selfsigned-ca
+  subject:
+    organizations:
+      - caddy-system
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    group: cert-manager.io
+    kind: Issuer
+    name: selfsigned
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: caddy
+  namespace: caddy-system
+spec:
+  ca:
+    secretName: caddy-selfsigned-ca
