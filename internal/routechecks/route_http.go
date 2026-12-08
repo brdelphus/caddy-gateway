@@ -129,6 +129,11 @@ type HTTPRouteRule struct {
 	Rule gatewayv1.HTTPRouteRule
 }
 
+// GetUnsupportedFilters implements UnsupportedFiltersRule.
+func (t *HTTPRouteRule) GetUnsupportedFilters() []string {
+	return unsupportedHTTPRouteFilters(t.Rule.Filters)
+}
+
 func (t *HTTPRouteRule) GetBackendRefs() []gatewayv1.BackendRef {
 	var refs []gatewayv1.BackendRef
 	for _, backend := range t.Rule.BackendRefs {
