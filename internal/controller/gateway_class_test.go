@@ -39,6 +39,8 @@ func TestSupportedFeaturesIncludesImplementedBehaviour(t *testing.T) {
 		features.SupportHTTPRouteHostRewrite, // URLRewrite.Hostname -> upstream Host
 		features.SupportHTTPRouteParentRefPort,
 		features.SupportGatewayPort8080,
+		features.SupportGatewayStaticAddresses,
+		features.SupportGatewayAddressEmpty,
 		features.SupportHTTPRouteBackendTimeout,
 		features.SupportHTTPRouteRetry,
 		features.SupportHTTPRouteRetryConnectionError,

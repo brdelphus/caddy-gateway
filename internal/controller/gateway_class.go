@@ -142,10 +142,10 @@ func supportedFeatures() []gatewayv1.SupportedFeature {
 	list := []gatewayv1.SupportedFeature{
 		{Name: gatewayv1.FeatureName(features.SupportGateway)},
 		{Name: gatewayv1.FeatureName(features.SupportGatewayPort8080)},
-		// {Name: gatewayv1.FeatureName(features.SupportGatewayStaticAddresses)},
+		{Name: gatewayv1.FeatureName(features.SupportGatewayStaticAddresses)},
 		// {Name: gatewayv1.FeatureName(features.SupportGatewayHTTPListenerIsolation)},
 		// {Name: gatewayv1.FeatureName(features.SupportGatewayInfrastructurePropagation)},
-		// {Name: gatewayv1.FeatureName(features.SupportGatewayAddressEmpty)},
+		{Name: gatewayv1.FeatureName(features.SupportGatewayAddressEmpty)},
 
 		//
 		// HTTPRoute Features
