@@ -16,9 +16,12 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 	"sigs.k8s.io/gateway-api/pkg/features"
 
@@ -44,8 +47,14 @@ var _ reconcile.Reconciler = (*GatewayClassReconciler)(nil)
 
 // SetupWithManager sets up the controller with the Manager.
 func (r *GatewayClassReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	// The feature list lives in the binary, not in the GatewayClass, so a new
+	// image has to trigger a reconcile on its own: see enqueueStaleGatewayClasses.
+	stale := make(chan event.GenericEvent, 16)
+	go r.enqueueStaleGatewayClasses(mgr, stale)
+
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&gatewayv1.GatewayClass{}, builder.WithPredicates(predicate.NewPredicateFuncs(objectMatchesControllerName()))).
+		WatchesRawSource(source.Channel(stale, &handler.EnqueueRequestForObject{})).
 		Complete(r)
 }
 
