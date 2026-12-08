@@ -51,6 +51,7 @@ func TestSupportedFeaturesIncludesImplementedBehaviour(t *testing.T) {
 		features.SupportHTTPRouteRetryConnectionError,
 		features.SupportReferenceGrant,
 		features.SupportGRPCRoute,
+		features.SupportGRPCRouteNamedRouteRule,
 		features.SupportTLSRoute,
 		features.SupportTCPRoute,
 		features.SupportUDPRoute,
