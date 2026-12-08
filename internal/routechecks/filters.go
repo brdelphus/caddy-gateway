@@ -55,7 +55,8 @@ func unsupportedHTTPRouteFilters(filters []gatewayv1.HTTPRouteFilter) []string {
 		case gatewayv1.HTTPRouteFilterRequestMirror:
 			unsupported = append(unsupported, "RequestMirror")
 		case gatewayv1.HTTPRouteFilterCORS:
-			unsupported = append(unsupported, "CORS")
+			// Programmed as a preflight answer plus response headers on the
+			// routes of allowed origins.
 		case gatewayv1.HTTPRouteFilterExtensionRef:
 			unsupported = append(unsupported, "ExtensionRef")
 		case gatewayv1.HTTPRouteFilterRequestRedirect:
