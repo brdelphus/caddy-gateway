@@ -513,7 +513,16 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 		})
 	}
 
-	// TODO: support mapping additional TLS options via l.TLS.Options
+	// Map the listener's TLS options onto a connection policy. The policy has
+	// no matchers on purpose: each listener gets its own Caddy server, so it
+	// applies to every handshake on this listener.
+	policy, err := getTLSConnectionPolicy(l.TLS.Options)
+	if err != nil {
+		return nil, err
+	}
+	if policy != nil {
+		s.TLSConnPolicies = append(s.TLSConnPolicies, policy)
+	}
 
 	for _, ref := range l.TLS.CertificateRefs {
 		pair, err := i.getCertKeyPEMPair(context.Background(), ref)
