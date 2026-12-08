@@ -56,9 +56,9 @@ func TestIsKindAllowedGroup(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			listener := gatewayv1.Listener{
-				Name:         "http",
-				Port:         80,
-				Protocol:     gatewayv1.HTTPProtocolType,
+				Name:          "http",
+				Port:          80,
+				Protocol:      gatewayv1.HTTPProtocolType,
 				AllowedRoutes: &gatewayv1.AllowedRoutes{Kinds: tt.kinds},
 			}
 			if got := isKindAllowed(listener, tt.route); got != tt.expected {
