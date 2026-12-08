@@ -500,18 +500,24 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 		return s, nil
 	}
 
-	// Configure a TLS matcher.
+	// Configure the TLS connection policy.
+	//
+	// A listener without a hostname still needs one: Caddy only serves TLS on a
+	// server that has a connection policy, so omitting it leaves the listener
+	// with a certificate loaded but no policy to use it and the handshake fails
+	// (curl exits 35) even though the certificate and key are valid. The SNI
+	// matcher is the only part that depends on the hostname.
+	connPolicy := &caddytls.ConnectionPolicy{}
 	if hostname != "" {
 		snis, err := json.Marshal([]string{hostname})
 		if err != nil {
 			return nil, err
 		}
-		s.TLSConnPolicies = append(s.TLSConnPolicies, &caddytls.ConnectionPolicy{
-			Matchers: caddy.ModuleMap{
-				"sni": snis,
-			},
-		})
+		connPolicy.Matchers = caddy.ModuleMap{
+			"sni": snis,
+		}
 	}
+	s.TLSConnPolicies = append(s.TLSConnPolicies, connPolicy)
 
 	// TODO: support mapping additional TLS options via l.TLS.Options
 
