@@ -141,7 +141,7 @@ func (r *GatewayClassReconciler) Reconcile(ctx context.Context, req ctrl.Request
 func supportedFeatures() []gatewayv1.SupportedFeature {
 	list := []gatewayv1.SupportedFeature{
 		{Name: gatewayv1.FeatureName(features.SupportGateway)},
-		// {Name: gatewayv1.FeatureName(features.SupportGatewayPort8080)},
+		{Name: gatewayv1.FeatureName(features.SupportGatewayPort8080)},
 		// {Name: gatewayv1.FeatureName(features.SupportGatewayStaticAddresses)},
 		// {Name: gatewayv1.FeatureName(features.SupportGatewayHTTPListenerIsolation)},
 		// {Name: gatewayv1.FeatureName(features.SupportGatewayInfrastructurePropagation)},
@@ -160,14 +160,14 @@ func supportedFeatures() []gatewayv1.SupportedFeature {
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRoutePortRedirect)},
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteSchemeRedirect)},
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRoutePathRedirect)},
-		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteHostRewrite)}, // TODO: enable once we support URLRewrite Hostname
+		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteHostRewrite)},
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRoutePathRewrite)},
 		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteRequestMirror)},
 		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteRequestMultipleMirrors)},
 		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteRequestPercentageMirror)},
 		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteRequestTimeout)},
 		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteBackendTimeout)},
-		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteParentRefPort)},
+		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteParentRefPort)},
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteBackendProtocolH2C)},
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteBackendProtocolWebSocket)},
 

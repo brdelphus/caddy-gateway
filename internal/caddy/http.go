@@ -95,6 +95,11 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 				}
 			}
 
+			// Hostname rewrites are applied to the upstream request, not to the
+			// matcher: the Gateway API says URLRewrite.Hostname replaces the Host
+			// header when forwarding, so it belongs in the reverse_proxy handler
+			// built further down rather than in a rewrite in the filter chain.
+			var backendHostRewrite string
 			ruleHandlers := []caddyhttp.Handler{}
 			for _, f := range rule.Filters {
 				var handler caddyhttp.Handler
@@ -105,6 +110,7 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 						break
 					}
 					handler = headers.Handler{
+						Handler: "headers",
 						Request: getHeaderReplacements(v.Add, v.Set, v.Remove),
 					}
 				case gatewayv1.HTTPRouteFilterResponseHeaderModifier:
@@ -113,6 +119,7 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 						break
 					}
 					handler = headers.Handler{
+						Handler: "headers",
 						Response: &headers.RespHeaderOps{
 							HeaderOps: getHeaderReplacements(v.Add, v.Set, v.Remove),
 						},
@@ -278,7 +285,7 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 					// actions.
 					rw := &rewrite.Rewrite{}
 					if v.Hostname != nil {
-						// TODO: implement
+						backendHostRewrite = string(*v.Hostname)
 					}
 					if v.Path != nil {
 						p := v.Path
@@ -531,6 +538,16 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 					handler := &reverseproxy.Handler{
 						Transport: pool.transport,
 						Upstreams: pool.upstreams,
+					}
+					if backendHostRewrite != "" {
+						// Sent to the upstream as its Host (not the client's),
+						// which is what the API means by "replace the Host
+						// header value during forwarding".
+						handler.Headers = &headers.Handler{
+							Request: &headers.HeaderOps{
+								Set: http.Header{"Host": {backendHostRewrite}},
+							},
+						}
 					}
 					if pool.weighted {
 						// Caddy's upstream has no weight field: the weights are

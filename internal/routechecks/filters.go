@@ -62,10 +62,8 @@ func unsupportedHTTPRouteFilters(filters []gatewayv1.HTTPRouteFilter) []string {
 			// Programmed, including ReplacePrefixMatch.
 		case gatewayv1.HTTPRouteFilterURLRewrite:
 			// Path rewrites are programmed, including ReplacePrefixMatch (see
-			// the strip+prepend chain in internal/caddy/http.go).
-			if f.URLRewrite != nil && f.URLRewrite.Hostname != nil {
-				unsupported = append(unsupported, "URLRewrite(Hostname)")
-			}
+			// the strip+prepend chain in internal/caddy/http.go), and
+			// Hostname is programmed as the upstream Host header.
 		default:
 			unsupported = append(unsupported, string(f.Type))
 		}

@@ -35,7 +35,10 @@ func TestSupportedFeaturesIncludesImplementedBehaviour(t *testing.T) {
 	implemented := []features.FeatureName{
 		features.SupportGateway,
 		features.SupportHTTPRoute,
-		features.SupportHTTPRoutePathRewrite, // ReplacePrefixMatch + ReplaceFullPath
+		features.SupportHTTPRoutePathRewrite, // ReplaceFullPath + ReplacePrefixMatch
+		features.SupportHTTPRouteHostRewrite, // URLRewrite.Hostname -> upstream Host
+		features.SupportHTTPRouteParentRefPort,
+		features.SupportGatewayPort8080,
 		features.SupportReferenceGrant,
 		features.SupportGRPCRoute,
 	}
@@ -57,7 +60,6 @@ func TestSupportedFeaturesExcludesUnimplementedBehaviour(t *testing.T) {
 		features.SupportHTTPRouteRequestMirror, // no mirror handler in Caddy
 		features.SupportHTTPRouteRequestMultipleMirrors,
 		features.SupportHTTPRouteRequestPercentageMirror,
-		features.SupportHTTPRouteHostRewrite, // TODO: implement URLRewrite.Hostname
 		features.SupportMesh,
 	}
 

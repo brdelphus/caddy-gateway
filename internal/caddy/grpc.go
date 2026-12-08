@@ -74,6 +74,7 @@ func (i *Input) getGRPCRoutes(l gatewayv1.Listener) ([]caddyhttp.Route, error) {
 						continue
 					}
 					ruleHandlers = append(ruleHandlers, headers.Handler{
+						Handler: "headers",
 						Request: getHeaderReplacements(v.Add, v.Set, v.Remove),
 					})
 				case gatewayv1.GRPCRouteFilterResponseHeaderModifier:
@@ -82,6 +83,7 @@ func (i *Input) getGRPCRoutes(l gatewayv1.Listener) ([]caddyhttp.Route, error) {
 						continue
 					}
 					ruleHandlers = append(ruleHandlers, headers.Handler{
+						Handler: "headers",
 						Response: &headers.RespHeaderOps{
 							HeaderOps: getHeaderReplacements(v.Add, v.Set, v.Remove),
 						},

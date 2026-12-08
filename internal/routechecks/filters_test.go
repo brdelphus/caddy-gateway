@@ -103,6 +103,12 @@ func TestCheckUnsupportedFiltersSupported(t *testing.T) {
 				},
 			},
 		},
+		"url rewrite replacing the hostname": {
+			Type: gatewayv1.HTTPRouteFilterURLRewrite,
+			URLRewrite: &gatewayv1.HTTPURLRewriteFilter{
+				Hostname: ptr(gatewayv1.PreciseHostname("interno.svc")),
+			},
+		},
 	}
 
 	for name, filter := range cases {
@@ -145,15 +151,6 @@ func TestCheckUnsupportedFiltersRejected(t *testing.T) {
 				ExtensionRef: &gatewayv1.LocalObjectReference{Group: "example.com", Kind: "Qualquer", Name: "x"},
 			},
 			expected: "ExtensionRef",
-		},
-		"url rewrite with hostname": {
-			filter: gatewayv1.HTTPRouteFilter{
-				Type: gatewayv1.HTTPRouteFilterURLRewrite,
-				URLRewrite: &gatewayv1.HTTPURLRewriteFilter{
-					Hostname: ptr(gatewayv1.PreciseHostname("interno.svc")),
-				},
-			},
-			expected: "URLRewrite(Hostname)",
 		},
 	}
 
