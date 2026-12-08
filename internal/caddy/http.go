@@ -303,6 +303,15 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 			}
 
 			if len(rule.BackendRefs) > 0 {
+				// Backends are collected into pools instead of one handler per
+				// backend: chaining one reverse_proxy per backendRef makes the
+				// first one answer every request, which drops the Gateway API
+				// weights on the floor. Backends that need a different
+				// transport (BackendTLSPolicy, appProtocol) cannot share an
+				// upstream pool, so they get their own.
+				pools := map[string]*backendPool{}
+				var poolKeys []string
+
 				for _, bf := range rule.BackendRefs {
 					bor := bf.BackendObjectReference
 					if !gateway.IsService(bor) {
@@ -449,15 +458,44 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 						}
 					}
 
-					// TODO: load_balancing, weights, etc.
-					ruleHandlers = append(ruleHandlers, &reverseproxy.Handler{
-						Transport: transport,
-						Upstreams: reverseproxy.UpstreamPool{
-							{
-								Dial: net.JoinHostPort(service.Spec.ClusterIP, strconv.Itoa(int(port))),
-							},
-						},
+					key := backendPoolKey(bTLSPolicy.Name, sp.AppProtocol)
+					pool, ok := pools[key]
+					if !ok {
+						pool = &backendPool{transport: transport}
+						pools[key] = pool
+						poolKeys = append(poolKeys, key)
+					}
+
+					weight := 1
+					if bf.Weight != nil {
+						weight = int(*bf.Weight)
+						pool.weighted = true
+					}
+
+					pool.upstreams = append(pool.upstreams, &reverseproxy.Upstream{
+						Dial: net.JoinHostPort(service.Spec.ClusterIP, strconv.Itoa(int(port))),
 					})
+					pool.weights = append(pool.weights, weight)
+				}
+
+				for _, key := range poolKeys {
+					pool := pools[key]
+					handler := &reverseproxy.Handler{
+						Transport: pool.transport,
+						Upstreams: pool.upstreams,
+					}
+					if pool.weighted {
+						// Caddy's upstream has no weight field: the weights are
+						// passed to the weighted_round_robin selection policy,
+						// in the same order as the upstream pool.
+						handler.LoadBalancing = &reverseproxy.LoadBalancing{
+							SelectionPolicy: weightedRoundRobinPolicy{
+								Policy:  "weighted_round_robin",
+								Weights: pool.weights,
+							},
+						}
+					}
+					ruleHandlers = append(ruleHandlers, handler)
 				}
 			}
 
