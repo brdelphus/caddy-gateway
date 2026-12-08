@@ -59,22 +59,12 @@ func unsupportedHTTPRouteFilters(filters []gatewayv1.HTTPRouteFilter) []string {
 		case gatewayv1.HTTPRouteFilterExtensionRef:
 			unsupported = append(unsupported, "ExtensionRef")
 		case gatewayv1.HTTPRouteFilterRequestRedirect:
-			if f.RequestRedirect != nil && f.RequestRedirect.Path != nil &&
-				f.RequestRedirect.Path.Type == gatewayv1.PrefixMatchHTTPPathModifier {
-				unsupported = append(unsupported, "RequestRedirect(ReplacePrefixMatch)")
-			}
+			// Programmed, including ReplacePrefixMatch.
 		case gatewayv1.HTTPRouteFilterURLRewrite:
-			if f.URLRewrite == nil {
-				continue
-			}
-			if f.URLRewrite.Hostname != nil {
+			// Path rewrites are programmed, including ReplacePrefixMatch (see
+			// the strip+prepend chain in internal/caddy/http.go).
+			if f.URLRewrite != nil && f.URLRewrite.Hostname != nil {
 				unsupported = append(unsupported, "URLRewrite(Hostname)")
-			}
-			if p := f.URLRewrite.Path; p != nil && p.Type == gatewayv1.PrefixMatchHTTPPathModifier {
-				// Only the "strip the prefix" case is implemented.
-				if p.ReplacePrefixMatch == nil || *p.ReplacePrefixMatch != "/" {
-					unsupported = append(unsupported, "URLRewrite(ReplacePrefixMatch)")
-				}
 			}
 		default:
 			unsupported = append(unsupported, string(f.Type))

@@ -85,6 +85,24 @@ func TestCheckUnsupportedFiltersSupported(t *testing.T) {
 				},
 			},
 		},
+		"url rewrite replacing a prefix": {
+			Type: gatewayv1.HTTPRouteFilterURLRewrite,
+			URLRewrite: &gatewayv1.HTTPURLRewriteFilter{
+				Path: &gatewayv1.HTTPPathModifier{
+					Type:               gatewayv1.PrefixMatchHTTPPathModifier,
+					ReplacePrefixMatch: ptr("/outro"),
+				},
+			},
+		},
+		"redirect replacing a prefix": {
+			Type: gatewayv1.HTTPRouteFilterRequestRedirect,
+			RequestRedirect: &gatewayv1.HTTPRequestRedirectFilter{
+				Path: &gatewayv1.HTTPPathModifier{
+					Type:               gatewayv1.PrefixMatchHTTPPathModifier,
+					ReplacePrefixMatch: ptr("/outro"),
+				},
+			},
+		},
 	}
 
 	for name, filter := range cases {
@@ -136,30 +154,6 @@ func TestCheckUnsupportedFiltersRejected(t *testing.T) {
 				},
 			},
 			expected: "URLRewrite(Hostname)",
-		},
-		"url rewrite replacing a prefix": {
-			filter: gatewayv1.HTTPRouteFilter{
-				Type: gatewayv1.HTTPRouteFilterURLRewrite,
-				URLRewrite: &gatewayv1.HTTPURLRewriteFilter{
-					Path: &gatewayv1.HTTPPathModifier{
-						Type:               gatewayv1.PrefixMatchHTTPPathModifier,
-						ReplacePrefixMatch: ptr("/outro"),
-					},
-				},
-			},
-			expected: "URLRewrite(ReplacePrefixMatch)",
-		},
-		"redirect replacing a prefix": {
-			filter: gatewayv1.HTTPRouteFilter{
-				Type: gatewayv1.HTTPRouteFilterRequestRedirect,
-				RequestRedirect: &gatewayv1.HTTPRequestRedirectFilter{
-					Path: &gatewayv1.HTTPPathModifier{
-						Type:               gatewayv1.PrefixMatchHTTPPathModifier,
-						ReplacePrefixMatch: ptr("/outro"),
-					},
-				},
-			},
-			expected: "RequestRedirect(ReplacePrefixMatch)",
 		},
 	}
 
