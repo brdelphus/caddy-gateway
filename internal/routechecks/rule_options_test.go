@@ -73,7 +73,7 @@ func TestCheckUnsupportedOptionsRejectsRequestTimeout(t *testing.T) {
 	}
 }
 
-func TestCheckUnsupportedOptionsRejectsRetryCodes(t *testing.T) {
+func TestCheckUnsupportedOptionsAcceptsRetryCodes(t *testing.T) {
 	input := optionsTestInput(gatewayv1.HTTPRouteRule{
 		Retry: &gatewayv1.HTTPRouteRetry{
 			Codes: []gatewayv1.HTTPRouteRetryStatusCode{503, 502},
@@ -84,10 +84,27 @@ func TestCheckUnsupportedOptionsRejectsRetryCodes(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if ok {
-		t.Fatalf("Caddy cannot retry on response status codes, the route must be rejected")
+	if !ok {
+		t.Fatalf("retry.codes is programmed as a CEL retry_match, the route must be accepted: %q",
+			routeAcceptedCondition(t, input).Message)
 	}
-	if cond := routeAcceptedCondition(t, input); !strings.Contains(cond.Message, "retry.codes") {
+}
+
+func TestCheckUnsupportedOptionsRejectsInvalidRetryCodes(t *testing.T) {
+	input := optionsTestInput(gatewayv1.HTTPRouteRule{
+		Retry: &gatewayv1.HTTPRouteRetry{
+			Codes: []gatewayv1.HTTPRouteRetryStatusCode{42},
+		},
+	})
+
+	ok, err := CheckUnsupportedOptions(input, input.HTTPRoute.Spec.ParentRefs[0])
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if ok {
+		t.Fatalf("42 is not an HTTP status code, the route must be rejected")
+	}
+	if cond := routeAcceptedCondition(t, input); !strings.Contains(cond.Message, "retry.codes(invalid)") {
 		t.Fatalf("the message should name the option, got %q", cond.Message)
 	}
 }
