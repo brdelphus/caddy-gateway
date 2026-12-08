@@ -175,7 +175,7 @@ func supportedFeatures() []gatewayv1.SupportedFeature {
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRoute308RedirectStatusCode)},
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteHostRewrite)},
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRoutePathRewrite)},
-		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteRequestMirror)},
+		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteRequestMirror)},
 		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteRequestMultipleMirrors)},
 		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteRequestPercentageMirror)},
 		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteRequestTimeout)}, // no per-route total request deadline in Caddy

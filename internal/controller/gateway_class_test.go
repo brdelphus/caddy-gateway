@@ -79,7 +79,6 @@ func TestSupportedFeaturesExcludesUnimplementedBehaviour(t *testing.T) {
 	names := featureNames()
 
 	notImplemented := []features.FeatureName{
-		features.SupportHTTPRouteRequestMirror, // no mirror handler in Caddy
 		features.SupportHTTPRouteRequestMultipleMirrors,
 		features.SupportHTTPRouteRequestPercentageMirror,
 		features.SupportHTTPRouteRequestTimeout, // no total request deadline in Caddy

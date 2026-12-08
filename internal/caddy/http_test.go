@@ -89,6 +89,86 @@ func TestGetHTTPServerRewritesPrefixFromCatchAllMatch(t *testing.T) {
 	}
 }
 
+// TestGetHTTPServerPrefixRewriteToRootKeepsOneSlash is the regression for the
+// 301: replacing the prefix with "/" built "/" + "/coisa" = "//coisa", and
+// Caddy answers a double slash with a canonical-path redirect instead of
+// routing the request, so a valid rewrite became a redirect to a rewritten URL.
+func TestGetHTTPServerPrefixRewriteToRootKeepsOneSlash(t *testing.T) {
+	i := prefixTestInput("root-rewrite.delphus.org", gatewayv1.HTTPRouteRule{
+		Matches: []gatewayv1.HTTPRouteMatch{{
+			Path: &gatewayv1.HTTPPathMatch{
+				Type:  prefixPtr(gatewayv1.PathMatchPathPrefix),
+				Value: prefixPtr("/api"),
+			},
+		}},
+		Filters: []gatewayv1.HTTPRouteFilter{{
+			Type: gatewayv1.HTTPRouteFilterURLRewrite,
+			URLRewrite: &gatewayv1.HTTPURLRewriteFilter{
+				Path: &gatewayv1.HTTPPathModifier{
+					Type:               gatewayv1.PrefixMatchHTTPPathModifier,
+					ReplacePrefixMatch: prefixPtr("/"),
+				},
+			},
+		}},
+		BackendRefs: []gatewayv1.HTTPBackendRef{{
+			BackendRef: gatewayv1.BackendRef{
+				BackendObjectReference: gatewayv1.BackendObjectReference{
+					Name: "app",
+					Port: prefixPtr(gatewayv1.PortNumber(8080)),
+				},
+			},
+		}},
+	})
+
+	out := serverRoutes(t, i)
+
+	if !strings.Contains(out, `"strip_path_prefix":"/api"`) {
+		t.Fatalf("expected the matched prefix to be stripped, got:\n%s", out)
+	}
+	if strings.Contains(out, `"uri":"/{http.request.uri}"`) {
+		t.Fatalf("a replacement of \"/\" must not prepend another slash, got:\n%s", out)
+	}
+	if !strings.Contains(out, `"uri":"{http.request.uri}"`) {
+		t.Fatalf("expected the stripped path to be kept as it is, got:\n%s", out)
+	}
+}
+
+// TestGetHTTPServerCatchAllRewriteToRootKeepsOneSlash is the same bug on the
+// catch-all branch, where there is no prefix to strip.
+func TestGetHTTPServerCatchAllRewriteToRootKeepsOneSlash(t *testing.T) {
+	i := prefixTestInput("root-catchall.delphus.org", gatewayv1.HTTPRouteRule{
+		Matches: []gatewayv1.HTTPRouteMatch{{
+			Path: &gatewayv1.HTTPPathMatch{
+				Type:  prefixPtr(gatewayv1.PathMatchPathPrefix),
+				Value: prefixPtr("/"),
+			},
+		}},
+		Filters: []gatewayv1.HTTPRouteFilter{{
+			Type: gatewayv1.HTTPRouteFilterURLRewrite,
+			URLRewrite: &gatewayv1.HTTPURLRewriteFilter{
+				Path: &gatewayv1.HTTPPathModifier{
+					Type:               gatewayv1.PrefixMatchHTTPPathModifier,
+					ReplacePrefixMatch: prefixPtr("/"),
+				},
+			},
+		}},
+		BackendRefs: []gatewayv1.HTTPBackendRef{{
+			BackendRef: gatewayv1.BackendRef{
+				BackendObjectReference: gatewayv1.BackendObjectReference{
+					Name: "app",
+					Port: prefixPtr(gatewayv1.PortNumber(8080)),
+				},
+			},
+		}},
+	})
+
+	out := serverRoutes(t, i)
+
+	if strings.Contains(out, `"uri":"/{http.request.uri}"`) {
+		t.Fatalf("a replacement of \"/\" must not prepend another slash, got:\n%s", out)
+	}
+}
+
 func TestGetHTTPServerRedirectsReplacingPathPrefix(t *testing.T) {
 	i := prefixTestInput("redirect.delphus.org", gatewayv1.HTTPRouteRule{
 		Matches: []gatewayv1.HTTPRouteMatch{{
