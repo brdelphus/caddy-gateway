@@ -140,7 +140,6 @@ func (r *GatewayClassReconciler) Reconcile(ctx context.Context, req ctrl.Request
 // traffic that never works.
 func supportedFeatures() []gatewayv1.SupportedFeature {
 	list := []gatewayv1.SupportedFeature{
-
 		{Name: gatewayv1.FeatureName(features.SupportGateway)},
 		{Name: gatewayv1.FeatureName(features.SupportGatewayPort8080)},
 		{Name: gatewayv1.FeatureName(features.SupportGatewayStaticAddresses)},
