@@ -310,6 +310,12 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 								replacement = "/" + replacement
 							}
 							prefix := matchedPathPrefix(matcher)
+							// The replacement is prepended to whatever path is
+							// left, so a trailing slash in it would produce
+							// "//foo": Caddy answers that with a 301 to the
+							// cleaned path instead of routing the request, which
+							// is not what a rewrite means.
+							replacement = strings.TrimSuffix(replacement, "/")
 							if prefix == "" || prefix == "/" {
 								// Nothing to strip: the replacement is simply
 								// prepended to the request path.
