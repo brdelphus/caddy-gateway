@@ -53,6 +53,8 @@ func TestSupportedFeaturesIncludesImplementedBehaviour(t *testing.T) {
 		features.SupportGRPCRoute,
 		features.SupportGRPCRouteNamedRouteRule,
 		features.SupportBackendTLSPolicy,
+		features.SupportGatewayFrontendClientCertificateValidation,
+		features.SupportGatewayFrontendClientCertificateValidationInsecureFallback,
 		features.SupportTLSRoute,
 		features.SupportTCPRoute,
 		features.SupportUDPRoute,

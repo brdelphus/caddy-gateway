@@ -662,6 +662,9 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 	if err := applyTLSOptions(policy, l.TLS.Options); err != nil {
 		return nil, err
 	}
+	if err := i.applyFrontendValidation(policy, l); err != nil {
+		return nil, err
+	}
 	s.TLSConnPolicies = append(s.TLSConnPolicies, policy)
 
 	for _, ref := range l.TLS.CertificateRefs {
