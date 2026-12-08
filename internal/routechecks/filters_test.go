@@ -152,6 +152,19 @@ func TestCheckUnsupportedFiltersRejected(t *testing.T) {
 			},
 			expected: "ExtensionRef",
 		},
+		// The API keeps adding codes to the redirect enum and says unknown
+		// values must make the Route Accepted=False/UnsupportedValue. The
+		// generator writes statusCode straight into a static_response, so an
+		// unknown code becomes a response that is not a redirect at all.
+		"redirect with an unsupported status code": {
+			filter: gatewayv1.HTTPRouteFilter{
+				Type: gatewayv1.HTTPRouteFilterRequestRedirect,
+				RequestRedirect: &gatewayv1.HTTPRequestRedirectFilter{
+					StatusCode: ptr(200),
+				},
+			},
+			expected: "statusCode 200",
+		},
 	}
 
 	for name, tc := range cases {
