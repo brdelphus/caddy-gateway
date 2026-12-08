@@ -129,6 +129,11 @@ type HTTPRouteRule struct {
 	Rule gatewayv1.HTTPRouteRule
 }
 
+// GetUnsupportedOptions implements UnsupportedOptionsRule.
+func (t *HTTPRouteRule) GetUnsupportedOptions() []string {
+	return unsupportedHTTPRouteOptions(t.Rule)
+}
+
 // GetUnsupportedFilters implements UnsupportedFiltersRule.
 func (t *HTTPRouteRule) GetUnsupportedFilters() []string {
 	return unsupportedHTTPRouteFilters(t.Rule.Filters)
