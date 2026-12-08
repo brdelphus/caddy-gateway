@@ -96,3 +96,13 @@ func matchedPathPrefix(matcher *caddyhttp.Match) string {
 	}
 	return strings.TrimSuffix(prefix, "*")
 }
+
+// hostnamesToStrings converts route hostnames into the plain string slice
+// ComputeHosts expects.
+func hostnamesToStrings(hostnames []gatewayv1.Hostname) []string {
+	out := make([]string, 0, len(hostnames))
+	for _, h := range hostnames {
+		out = append(out, string(h))
+	}
+	return out
+}
