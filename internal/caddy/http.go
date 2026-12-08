@@ -497,6 +497,13 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 	}
 	routes = append(routes, grpcRoutes...)
 
+	if len(grpcRoutes) > 0 && l.TLS == nil {
+		// gRPC only exists on HTTP/2. A cleartext listener must therefore
+		// offer h2c, otherwise the client cannot even complete the
+		// handshake: Caddy serves HTTP/1.1 only by default.
+		s.Protocols = []string{"h1", "h2", "h2c"}
+	}
+
 	s.Routes = append(s.Routes, routes...)
 
 	// TLS may be set at this point, but the mode will be Terminate.

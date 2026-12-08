@@ -283,3 +283,55 @@ func TestGetGRPCRoutesMissingBackend(t *testing.T) {
 		t.Fatalf("expected the route to be skipped, got %d routes", len(routes))
 	}
 }
+
+func TestGetHTTPServerEnablesH2CForCleartextGRPC(t *testing.T) {
+	listener := gatewayv1.Listener{Name: "http", Port: 80, Protocol: gatewayv1.HTTPProtocolType}
+	gw := grpcTestGateway(listener)
+
+	i := &Input{
+		Gateway:  gw,
+		Services: []corev1.Service{grpcTestService("whoami-grpc", "10.43.57.28", 9000)},
+		GRPCRoutes: []gatewayv1.GRPCRoute{grpcTestRoute("http", []gatewayv1.GRPCRouteRule{{
+			BackendRefs: []gatewayv1.GRPCBackendRef{{
+				BackendRef: gatewayv1.BackendRef{
+					BackendObjectReference: gatewayv1.BackendObjectReference{
+						Name: "whoami-grpc",
+						Port: ptr(gatewayv1.PortNumber(9000)),
+					},
+				},
+			}},
+		}})},
+	}
+
+	server, err := i.getHTTPServer(&caddyhttp.Server{}, listener)
+	if err != nil {
+		t.Fatalf("getHTTPServer: %v", err)
+	}
+
+	// A cleartext listener carrying a gRPC route has to offer h2c, gRPC does
+	// not exist on HTTP/1.1.
+	hasH2C := false
+	for _, p := range server.Protocols {
+		if p == "h2c" {
+			hasH2C = true
+		}
+	}
+	if !hasH2C {
+		t.Fatalf("expected h2c in the cleartext listener protocols, got %+v", server.Protocols)
+	}
+}
+
+func TestGetHTTPServerKeepsDefaultProtocolsWithoutGRPCRoutes(t *testing.T) {
+	listener := gatewayv1.Listener{Name: "http", Port: 80, Protocol: gatewayv1.HTTPProtocolType}
+	gw := grpcTestGateway(listener)
+
+	i := &Input{Gateway: gw}
+
+	server, err := i.getHTTPServer(&caddyhttp.Server{}, listener)
+	if err != nil {
+		t.Fatalf("getHTTPServer: %v", err)
+	}
+	if len(server.Protocols) != 0 {
+		t.Fatalf("expected the default protocols to be left untouched, got %+v", server.Protocols)
+	}
+}
