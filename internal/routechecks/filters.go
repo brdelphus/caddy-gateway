@@ -59,7 +59,8 @@ func unsupportedHTTPRouteFilters(filters []gatewayv1.HTTPRouteFilter) []string {
 		case gatewayv1.HTTPRouteFilterExtensionRef:
 			unsupported = append(unsupported, "ExtensionRef")
 		case gatewayv1.HTTPRouteFilterRequestRedirect:
-			// Programmed, including ReplacePrefixMatch.
+			// Programmed, including ReplacePrefixMatch. The status code has
+			// to be checked separately: see unsupportedRedirectStatusCode.
 		case gatewayv1.HTTPRouteFilterURLRewrite:
 			// Path rewrites are programmed, including ReplacePrefixMatch (see
 			// the strip+prepend chain in internal/caddy/http.go), and
@@ -67,9 +68,49 @@ func unsupportedHTTPRouteFilters(filters []gatewayv1.HTTPRouteFilter) []string {
 		default:
 			unsupported = append(unsupported, string(f.Type))
 		}
+
+		if code, ok := unsupportedRedirectStatusCode(f); ok {
+			unsupported = append(unsupported, code)
+		}
 	}
 
 	return unsupported
+}
+
+// supportedRedirectStatusCodes are the redirect codes this controller knows how
+// to program: the two core codes plus the ones advertised through the
+// HTTPRoute{303,307,308}RedirectStatusCode features.
+var supportedRedirectStatusCodes = map[int]struct{}{
+	301: {},
+	302: {},
+	303: {},
+	307: {},
+	308: {},
+}
+
+// unsupportedRedirectStatusCode reports a RequestRedirect status code this
+// controller cannot program, returning the message fragment to report.
+//
+// The generator writes statusCode straight into a static_response, so an
+// unknown code does not degrade into a plain 3xx — it produces a response with
+// a Location header and a status that is not a redirect, which no client will
+// follow. The API anticipates this: it keeps adding codes to the enum and says
+// implementations must set Accepted=False/UnsupportedValue for unknown values
+// instead of guessing.
+func unsupportedRedirectStatusCode(f gatewayv1.HTTPRouteFilter) (string, bool) {
+	if f.Type != gatewayv1.HTTPRouteFilterRequestRedirect || f.RequestRedirect == nil {
+		return "", false
+	}
+	v := f.RequestRedirect
+	if v.StatusCode == nil {
+		// The API default (302) applies.
+		return "", false
+	}
+	if _, ok := supportedRedirectStatusCodes[*v.StatusCode]; ok {
+		return "", false
+	}
+
+	return fmt.Sprintf("RequestRedirect.statusCode %d", *v.StatusCode), true
 }
 
 // UnsupportedFiltersRule is implemented by the route rule types that know which
