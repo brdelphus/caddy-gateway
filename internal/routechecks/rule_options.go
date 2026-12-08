@@ -66,10 +66,14 @@ func unsupportedHTTPRouteOptions(rule gatewayv1.HTTPRouteRule) []string {
 	}
 
 	if r := rule.Retry; r != nil {
-		// Caddy retries on connection errors (and on request matchers); it has
-		// no way to inspect the response status of a failed attempt.
-		if len(r.Codes) > 0 {
-			unsupported = append(unsupported, "retry.codes")
+		// Caddy retries on connection errors and on matchers evaluated against
+		// the failed attempt, so the status codes become a CEL `retry_match`.
+		// Anything outside the HTTP range is a typo we would program verbatim.
+		for _, code := range r.Codes {
+			if int(code) < 100 || int(code) > 599 {
+				unsupported = append(unsupported, "retry.codes(invalid)")
+				break
+			}
 		}
 		if r.Attempts != nil && *r.Attempts < 1 {
 			unsupported = append(unsupported, "retry.attempts(invalid)")

@@ -750,6 +750,19 @@ func applyRuleRetry(handler *reverseproxy.Handler, rule gatewayv1.HTTPRouteRule)
 			handler.LoadBalancing.TryInterval = caddy.Duration(d)
 		}
 	}
+	if len(rule.Retry.Codes) > 0 {
+		// Caddy has no status-code matcher, but it evaluates a CEL expression
+		// against the failed attempt, which is where the response status lives.
+		codes := make([]string, 0, len(rule.Retry.Codes))
+		for _, code := range rule.Retry.Codes {
+			codes = append(codes, strconv.Itoa(int(code)))
+		}
+		handler.LoadBalancing.RetryMatch = []caddyhttp.Match{{
+			Expression: &caddyhttp.MatchExpression{
+				Expr: "{http.reverse_proxy.status_code} in [" + strings.Join(codes, ", ") + "]",
+			},
+		}}
+	}
 }
 
 // orderRoutesForIsolation moves routes that match on host ahead of routes that
