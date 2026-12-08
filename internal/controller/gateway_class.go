@@ -201,6 +201,7 @@ func supportedFeatures() []gatewayv1.SupportedFeature {
 		{Name: gatewayv1.FeatureName(features.SupportGRPCRoute)},
 		{Name: gatewayv1.FeatureName(features.SupportGRPCRouteNamedRouteRule)},
 		{Name: gatewayv1.FeatureName(features.SupportBackendTLSPolicy)},
+		{Name: gatewayv1.FeatureName(features.SupportListenerSet)},
 		{Name: gatewayv1.FeatureName(features.SupportGatewayFrontendClientCertificateValidation)},
 		{Name: gatewayv1.FeatureName(features.SupportGatewayFrontendClientCertificateValidationInsecureFallback)},
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteBackendRequestHeaderModification)},

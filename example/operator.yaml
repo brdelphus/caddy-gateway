@@ -72,6 +72,7 @@ rules:
       - referencegrants
       - tcproutes
       - tlsroutes
+      - listenersets
       - udproutes
     verbs:
       - get
@@ -88,6 +89,7 @@ rules:
       - referencegrants/finalizers
       - tcproutes/finalizers
       - tlsroutes/finalizers
+      - listenersets/finalizers
       - udproutes/finalizers
     verbs:
       - update
@@ -102,6 +104,7 @@ rules:
       - referencegrants/status
       - tcproutes/status
       - tlsroutes/status
+      - listenersets/status
       - udproutes/status
     verbs:
       - patch

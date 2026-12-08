@@ -161,6 +161,54 @@ func (r *GatewayReconciler) SetupWithManager(mgr ctrl.Manager) error {
 
 // Reconcile reconciles Gateway resources.
 // ref; https://gateway-api.sigs.k8s.io/guides/implementers/#gateway
+
+// listenerSetsFor lists the ListenerSets attached to the Gateway. Attachment is
+// opt-in: without `spec.allowedListeners` the Gateway admits none.
+func (r *GatewayReconciler) listenerSetsFor(
+	ctx context.Context,
+	gw *gatewayv1.Gateway,
+	grants []gatewayv1beta1.ReferenceGrant,
+) []gatewayv1.ListenerSet {
+	if gw.Spec.AllowedListeners == nil {
+		return nil
+	}
+
+	list := &gatewayv1.ListenerSetList{}
+	if err := r.Client.List(ctx, list); err != nil {
+		// The CRD may not be installed at all; that is not an error.
+		if !apierrors.IsNotFound(err) && !meta.IsNoMatchError(err) {
+			ctrl.LoggerFrom(ctx).Error(err, "Unable to list ListenerSets")
+		}
+		return nil
+	}
+
+	return caddy.FilterListenerSets(list.Items, gw, grants)
+}
+
+// markListenerSetsProgrammed reports the attached ListenerSets as accepted and
+// programmed: they share the fate of the Gateway that carries their listeners.
+func (r *GatewayReconciler) markListenerSetsProgrammed(ctx context.Context, sets []gatewayv1.ListenerSet) {
+	for i := range sets {
+		ls := &sets[i]
+
+		meta.SetStatusCondition(&ls.Status.Conditions, metav1.Condition{
+			Type:    string(gatewayv1.ListenerSetConditionAccepted),
+			Status:  metav1.ConditionTrue,
+			Reason:  string(gatewayv1.ListenerSetReasonAccepted),
+			Message: "ListenerSet is accepted",
+		})
+		meta.SetStatusCondition(&ls.Status.Conditions, metav1.Condition{
+			Type:    string(gatewayv1.ListenerSetConditionProgrammed),
+			Status:  metav1.ConditionTrue,
+			Reason:  string(gatewayv1.ListenerSetReasonProgrammed),
+			Message: "ListenerSet has been programmed",
+		})
+		if err := r.Client.Status().Update(ctx, ls); err != nil {
+			ctrl.LoggerFrom(ctx).Error(err, "Unable to update ListenerSet status", "listenerset", ls.Name)
+		}
+	}
+}
+
 func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	log := log.FromContext(ctx)
 
@@ -303,6 +351,8 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		Message: "Gateway is being programmed",
 	})
 
+	listenerSets := r.listenerSetsFor(ctx, gw, grantList.Items)
+
 	i := &caddy.Input{
 		Gateway:      original,
 		GatewayClass: gwc,
@@ -315,6 +365,8 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 
 		Grants:             grantList.Items,
 		BackendTLSPolicies: backendTLSPolicyList.Items,
+
+		ListenerSets: listenerSets,
 
 		Services: serviceList.Items,
 
@@ -445,6 +497,9 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	if err := r.updateStatus(ctx, original, gw); err != nil {
 		return ctrl.Result{}, fmt.Errorf("failed to update Gateway status: %w", err)
 	}
+	// The attached sets share the fate of the Gateway: they are programmed as
+	// soon as the config this Gateway generated reached the data plane.
+	r.markListenerSetsProgrammed(ctx, listenerSets)
 
 	log.Info("Successfully reconciled Gateway")
 	return ctrl.Result{}, nil
