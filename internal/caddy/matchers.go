@@ -63,12 +63,22 @@ func (i *Input) getHeaderMatcher(matcher *caddyhttp.Match, v []gatewayv1.HTTPHea
 
 // getQueryMatcher .
 // ref; https://caddyserver.com/docs/json/apps/http/servers/routes/match/query/
+// ref; https://caddyserver.com/docs/json/apps/http/servers/routes/match/query/
+//
+// Every match on the same key adds another accepted value: the API treats a
+// list of query param matches as "any of these", not "the last one wins".
 func (i *Input) getQueryMatcher(matcher *caddyhttp.Match, v []gatewayv1.HTTPQueryParamMatch) error {
 	if v == nil {
 		return nil
 	}
 
-	// TODO: implement
+	if matcher.Query == nil {
+		matcher.Query = caddyhttp.MatchQuery{}
+	}
+	for _, m := range v {
+		name := string(m.Name)
+		matcher.Query[name] = append(matcher.Query[name], m.Value)
+	}
 	return nil
 }
 
