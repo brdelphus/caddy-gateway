@@ -103,10 +103,13 @@ func isKindAllowed(listener gatewayv1.Listener, route metav1.Object) bool {
 
 	routeKind := getGatewayKindForObject(route)
 	for _, kind := range listener.AllowedRoutes.Kinds {
-		// TODO: validate group.
-		//if kind.Group != nil {
-		//	//string(*kind.Group)
-		//}
+		// A nil group defaults to the Gateway API group. When the group is
+		// set it has to match, otherwise a listener allows a kind only by
+		// name and a route from an unrelated API group with the same kind
+		// would be accepted.
+		if kind.Group != nil && string(*kind.Group) != gatewayv1.GroupName {
+			continue
+		}
 
 		switch kind.Kind {
 		case "HTTPRoute":
