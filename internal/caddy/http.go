@@ -443,6 +443,12 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 
 					var bTLSPolicy gatewayv1alpha3.BackendTLSPolicy
 					for _, btp := range i.BackendTLSPolicies {
+						// A policy only applies to Services in its own namespace;
+						// matching on the name alone hands a route the policy of
+						// an unrelated Service that happens to share the name.
+						if btp.Namespace != backendNamespace {
+							continue
+						}
 						match := false
 						for _, tf := range btp.Spec.TargetRefs {
 							if !gateway.IsLocalPolicyTargetService(tf.LocalPolicyTargetReference) {
@@ -477,7 +483,7 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 							// Array of base64-encoded DER-encoded CA certificates.
 							var certs []string
 							for _, ref := range policy.CACertificateRefs {
-								pemCerts, err := i.getCAPool(context.Background(), ref)
+								pemCerts, err := i.getCAPool(context.Background(), bTLSPolicy.Namespace, ref)
 								if err != nil {
 									// TODO: log error and continue?
 									return nil, err

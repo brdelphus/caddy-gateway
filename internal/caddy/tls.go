@@ -52,14 +52,20 @@ func (i *Input) getCertKeyPEMPair(ctx context.Context, ref gatewayv1.SecretObjec
 
 // getCAPool .
 // TODO: document
-func (i *Input) getCAPool(ctx context.Context, ref gatewayv1beta1.LocalObjectReference) ([]byte, error) {
+func (i *Input) getCAPool(ctx context.Context, namespace string, ref gatewayv1beta1.LocalObjectReference) ([]byte, error) {
+	// The reference is local to the BackendTLSPolicy, so the object lives in the
+	// policy's namespace. Used to look in the Gateway's namespace, where nothing
+	// a route owner creates ever shows up.
+	if namespace == "" {
+		namespace = i.Gateway.Namespace
+	}
 	switch {
 	case gateway.IsLocalConfigMap(ref):
 		configMap := &corev1.ConfigMap{}
 		if err := i.Client.Get(
 			ctx,
 			client.ObjectKey{
-				Namespace: i.Gateway.Namespace,
+				Namespace: namespace,
 				Name:      string(ref.Name),
 			},
 			configMap,
@@ -78,7 +84,7 @@ func (i *Input) getCAPool(ctx context.Context, ref gatewayv1beta1.LocalObjectRef
 		if err := i.Client.Get(
 			ctx,
 			client.ObjectKey{
-				Namespace: i.Gateway.Namespace,
+				Namespace: namespace,
 				Name:      string(ref.Name),
 			},
 			secret,
