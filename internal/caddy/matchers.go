@@ -79,3 +79,13 @@ func (i *Input) getMethodMatcher(matcher *caddyhttp.Match, m *gatewayv1.HTTPMeth
 	matcher.Method = caddyhttp.MatchMethod{string(*m)}
 	return nil
 }
+
+// hostnamesToStrings converts route hostnames into the plain string slice
+// ComputeHosts expects.
+func hostnamesToStrings(hostnames []gatewayv1.Hostname) []string {
+	out := make([]string, 0, len(hostnames))
+	for _, h := range hostnames {
+		out = append(out, string(h))
+	}
+	return out
+}

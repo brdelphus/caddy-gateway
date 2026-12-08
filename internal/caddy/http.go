@@ -44,18 +44,27 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 		matchers := []caddyhttp.Match{}
 		handlers := []caddyhttp.Handler{}
 
-		// Match hostnames if any are specified.
-		if len(hr.Spec.Hostnames) > 0 {
-			// TODO: validate hostnames against listener hostnames, including
-			// a prefix match for wildcards.
-			//
-			// See godoc for HTTPRoute.Spec.Hostnames for more details.
+		// Match hostnames. A route inherits the listener hostname, so what gets
+		// programmed is the intersection between the two (a route with no
+		// hostnames on a listener with one must not answer for other hosts, and
+		// a wildcard listener narrows a route to the wildcard's namespace).
+		// ref; https://gateway-api.sigs.k8s.io/references/spec/#gateway.networking.k8s.io/v1.HTTPRouteSpec
+		var listenerHostname *string
+		if hostname != "" {
+			listenerHostname = &hostname
+		}
+		hosts := gateway.ComputeHosts(hostnamesToStrings(hr.Spec.Hostnames), listenerHostname)
+		if len(hosts) == 0 {
+			// The route hostnames do not intersect the listener hostname, so
+			// this route is not for this listener.
+			continue
+		}
+		// "*" means "any host", which is what an absent host matcher does.
+		if !(len(hosts) == 1 && hosts[0] == "*") {
 			matcher := caddyhttp.Match{
-				Host: make(caddyhttp.MatchHost, len(hr.Spec.Hostnames)),
+				Host: make(caddyhttp.MatchHost, len(hosts)),
 			}
-			for i, h := range hr.Spec.Hostnames {
-				matcher.Host[i] = string(h)
-			}
+			copy(matcher.Host, hosts)
 			matchers = append(matchers, matcher)
 		}
 
