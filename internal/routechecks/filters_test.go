@@ -109,6 +109,12 @@ func TestCheckUnsupportedFiltersSupported(t *testing.T) {
 				Hostname: ptr(gatewayv1.PreciseHostname("interno.svc")),
 			},
 		},
+		"cors": {
+			Type: gatewayv1.HTTPRouteFilterCORS,
+			CORS: &gatewayv1.HTTPCORSFilter{
+				AllowOrigins: []gatewayv1.CORSOrigin{"https://app.delphus.org"},
+			},
+		},
 	}
 
 	for name, filter := range cases {
@@ -140,10 +146,6 @@ func TestCheckUnsupportedFiltersRejected(t *testing.T) {
 				},
 			},
 			expected: "RequestMirror",
-		},
-		"cors": {
-			filter:   gatewayv1.HTTPRouteFilter{Type: gatewayv1.HTTPRouteFilterCORS, CORS: &gatewayv1.HTTPCORSFilter{}},
-			expected: "CORS",
 		},
 		"extension ref": {
 			filter: gatewayv1.HTTPRouteFilter{

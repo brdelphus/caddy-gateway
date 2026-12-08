@@ -606,7 +606,14 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 				}
 			}
 
-			if !matcher.IsEmpty() {
+			// A CORS filter needs routes of its own: the preflight answer must
+			// not reach the backend, and the response headers only apply to
+			// allowed origins. Both cases live in a subroute.
+			if cors := newCORSPlan(corsFilter(rule)); cors != nil {
+				handlers = append(handlers, &caddyhttp.Subroute{
+					Routes: cors.routes(*matcher, ruleHandlers),
+				})
+			} else if !matcher.IsEmpty() {
 				handlers = append(handlers, &caddyhttp.Subroute{
 					Routes: []caddyhttp.Route{
 						{
