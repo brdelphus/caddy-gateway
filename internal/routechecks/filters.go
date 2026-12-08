@@ -47,13 +47,23 @@ func CheckUnsupportedFilters(input Input, parent gatewayv1.ParentReference) (boo
 func unsupportedHTTPRouteFilters(filters []gatewayv1.HTTPRouteFilter) []string {
 	var unsupported []string
 
+	var mirrors int
 	for _, f := range filters {
 		switch f.Type {
 		case gatewayv1.HTTPRouteFilterRequestHeaderModifier,
 			gatewayv1.HTTPRouteFilterResponseHeaderModifier:
 			// Supported.
 		case gatewayv1.HTTPRouteFilterRequestMirror:
-			unsupported = append(unsupported, "RequestMirror")
+			// Programmed by the request_mirror handler that the data plane
+			// image carries. The Gateway API only allows one mirror per
+			// rule, and only a whole-request mirror: Caddy has no way to
+			// sample a fraction of the traffic, so `percent`/`fraction`
+			// would be silently ignored and are rejected instead.
+			mirrors++
+			if f.RequestMirror != nil &&
+				(f.RequestMirror.Percent != nil || f.RequestMirror.Fraction != nil) {
+				unsupported = append(unsupported, "RequestMirrorPercent")
+			}
 		case gatewayv1.HTTPRouteFilterCORS:
 			// Programmed as a preflight answer plus response headers on the
 			// routes of allowed origins.
@@ -73,6 +83,13 @@ func unsupportedHTTPRouteFilters(filters []gatewayv1.HTTPRouteFilter) []string {
 		if code, ok := unsupportedRedirectStatusCode(f); ok {
 			unsupported = append(unsupported, code)
 		}
+	}
+
+	// One mirror per rule: the generated config carries a single
+	// request_mirror handler, a second one would replace the first and the
+	// traffic would go somewhere the route never asked for.
+	if mirrors > 1 {
+		unsupported = append(unsupported, "RequestMirrorMultiple")
 	}
 
 	return unsupported

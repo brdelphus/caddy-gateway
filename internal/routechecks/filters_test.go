@@ -115,6 +115,12 @@ func TestCheckUnsupportedFiltersSupported(t *testing.T) {
 				AllowOrigins: []gatewayv1.CORSOrigin{"https://app.delphus.org"},
 			},
 		},
+		"request mirror": {
+			Type: gatewayv1.HTTPRouteFilterRequestMirror,
+			RequestMirror: &gatewayv1.HTTPRequestMirrorFilter{
+				BackendRef: gatewayv1.BackendObjectReference{Name: "espelho", Port: ptr(gatewayv1.PortNumber(80))},
+			},
+		},
 	}
 
 	for name, filter := range cases {
@@ -138,14 +144,15 @@ func TestCheckUnsupportedFiltersRejected(t *testing.T) {
 		filter   gatewayv1.HTTPRouteFilter
 		expected string
 	}{
-		"request mirror": {
+		"request mirror with a percentage": {
 			filter: gatewayv1.HTTPRouteFilter{
 				Type: gatewayv1.HTTPRouteFilterRequestMirror,
 				RequestMirror: &gatewayv1.HTTPRequestMirrorFilter{
 					BackendRef: gatewayv1.BackendObjectReference{Name: "espelho"},
+					Percent:    ptr(int32(10)),
 				},
 			},
-			expected: "RequestMirror",
+			expected: "RequestMirrorPercent",
 		},
 		"extension ref": {
 			filter: gatewayv1.HTTPRouteFilter{
@@ -197,15 +204,15 @@ func TestCheckUnsupportedFiltersRejected(t *testing.T) {
 }
 
 func TestCheckUnsupportedFiltersDeduplicates(t *testing.T) {
-	mirror := gatewayv1.HTTPRouteFilter{
-		Type:          gatewayv1.HTTPRouteFilterRequestMirror,
-		RequestMirror: &gatewayv1.HTTPRequestMirrorFilter{BackendRef: gatewayv1.BackendObjectReference{Name: "espelho"}},
+	unsupported := gatewayv1.HTTPRouteFilter{
+		Type:         gatewayv1.HTTPRouteFilterExtensionRef,
+		ExtensionRef: &gatewayv1.LocalObjectReference{Group: "example.com", Kind: "Qualquer", Name: "x"},
 	}
 
-	input := filterTestRoute(mirror)
+	input := filterTestRoute(unsupported)
 	input.HTTPRoute.Spec.Rules = []gatewayv1.HTTPRouteRule{
-		{Filters: []gatewayv1.HTTPRouteFilter{mirror}},
-		{Filters: []gatewayv1.HTTPRouteFilter{mirror}},
+		{Filters: []gatewayv1.HTTPRouteFilter{unsupported}},
+		{Filters: []gatewayv1.HTTPRouteFilter{unsupported}},
 	}
 
 	if ok, _ := CheckUnsupportedFilters(input, input.HTTPRoute.Spec.ParentRefs[0]); ok {
@@ -213,7 +220,7 @@ func TestCheckUnsupportedFiltersDeduplicates(t *testing.T) {
 	}
 
 	message := acceptedCondition(t, input).Message
-	if strings.Count(message, "RequestMirror") != 1 {
-		t.Fatalf("expected RequestMirror to be reported once, got %q", message)
+	if strings.Count(message, "ExtensionRef") != 1 {
+		t.Fatalf("expected ExtensionRef to be reported once, got %q", message)
 	}
 }

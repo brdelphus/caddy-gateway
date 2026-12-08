@@ -337,11 +337,40 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 					if v == nil {
 						break
 					}
-					// This will require us to build a custom Caddy module if we
-					// want request mirroring.
-					// ref; https://github.com/caddyserver/caddy/issues/4211
-					//
-					// TODO: implement
+					bor := v.BackendRef
+					if bor.Port == nil {
+						break
+					}
+					// A mirrored BackendRef obeys the same rules as a real
+					// one: another namespace needs a ReferenceGrant.
+					mirrorNamespace := gateway.NamespaceDerefOr(bor.Namespace, hr.Namespace)
+					mirrorRefName := bor.Name
+					mirrorName := string(bor.Name)
+					if mirrorNamespace != hr.Namespace && !i.grantAllows(
+						gatewayv1beta1.ReferenceGrantFrom{
+							Group:     gatewayv1.Group(gatewayv1.GroupName),
+							Kind:      gatewayv1.Kind("HTTPRoute"),
+							Namespace: gatewayv1.Namespace(hr.Namespace),
+						},
+						gatewayv1beta1.ReferenceGrantTo{
+							Group: gatewayv1.Group(""),
+							Kind:  gatewayv1.Kind("Service"),
+							Name:  &mirrorRefName,
+						},
+						mirrorNamespace,
+					) {
+						break
+					}
+					service, ok := i.findService(mirrorNamespace, mirrorName)
+					if !ok || service.Spec.ClusterIP == "" {
+						break
+					}
+					handler = &RequestMirrorHandler{
+						Upstream: net.JoinHostPort(
+							service.Spec.ClusterIP,
+							strconv.Itoa(int(*bor.Port)),
+						),
+					}
 				case gatewayv1.HTTPRouteFilterCORS:
 					v := f.CORS
 					if v == nil {
