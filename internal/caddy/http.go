@@ -616,7 +616,7 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 		s.Protocols = []string{"h1", "h2", "h2c"}
 	}
 
-	s.Routes = append(s.Routes, routes...)
+	s.Routes = orderRoutesForIsolation(append(s.Routes, routes...))
 
 	// TLS may be set at this point, but the mode will be Terminate.
 	//
@@ -746,4 +746,37 @@ func applyRuleRetry(handler *reverseproxy.Handler, rule gatewayv1.HTTPRouteRule)
 			handler.LoadBalancing.TryInterval = caddy.Duration(d)
 		}
 	}
+}
+
+// orderRoutesForIsolation moves routes that match on host ahead of routes that
+// do not, keeping the relative order inside each group.
+//
+// Multiple listeners may share a port (Caddy binds one server per address), so
+// their routes end up in the same server and the first match wins. A listener
+// without a hostname produces a catch-all route; programmed before the routes of
+// a listener that does claim a hostname on the same port, it swallows that
+// traffic — the GatewayAPI listener isolation guarantee. Host matches are the
+// narrow cases, so they go first.
+func orderRoutesForIsolation(routes []caddyhttp.Route) []caddyhttp.Route {
+	specific := make([]caddyhttp.Route, 0, len(routes))
+	rest := make([]caddyhttp.Route, 0, len(routes))
+	for _, route := range routes {
+		if routeMatchesHost(route) {
+			specific = append(specific, route)
+			continue
+		}
+		rest = append(rest, route)
+	}
+	return append(specific, rest...)
+}
+
+// routeMatchesHost reports whether any of the route's matcher sets narrows the
+// request by host.
+func routeMatchesHost(route caddyhttp.Route) bool {
+	for _, set := range route.MatcherSets {
+		if len(set.Host) > 0 {
+			return true
+		}
+	}
+	return false
 }
