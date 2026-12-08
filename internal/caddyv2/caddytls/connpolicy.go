@@ -66,6 +66,10 @@ type ConnectionPolicy struct {
 
 // ClientAuthentication configures TLS client auth.
 type ClientAuthentication struct {
+	// Certificate authority module which provides the certificate pool of
+	// trusted client certificates.
+	CA CA `json:"ca,omitempty"`
+
 	// DEPRECATED: Use the `ca` field with the `tls.ca_pool.source.inline` module instead.
 	// A list of base64 DER-encoded CA certificates
 	// against which to validate client certificates.
