@@ -491,24 +491,10 @@ func (r *GatewayReconciler) setAddressStatus(ctx context.Context, gw *gatewayv1.
 		return gatewayv1.GatewayReasonNoResources, fmt.Errorf("no service found")
 	}
 	svc := svcList.Items[0]
-	if len(svc.Status.LoadBalancer.Ingress) == 0 {
-		return gatewayv1.GatewayReasonAddressNotAssigned, fmt.Errorf("load balancer status is not ready")
-	}
 
-	var addresses []gatewayv1.GatewayStatusAddress
-	for _, s := range svc.Status.LoadBalancer.Ingress {
-		if len(s.IP) != 0 {
-			addresses = append(addresses, gatewayv1.GatewayStatusAddress{
-				Type:  GatewayAddressTypePtr(gatewayv1.IPAddressType),
-				Value: s.IP,
-			})
-		}
-		if len(s.Hostname) != 0 {
-			addresses = append(addresses, gatewayv1.GatewayStatusAddress{
-				Type:  GatewayAddressTypePtr(gatewayv1.HostnameAddressType),
-				Value: s.Hostname,
-			})
-		}
+	addresses, reason, err := resolveGatewayAddresses(gw.Spec.Addresses, svc.Status.LoadBalancer.Ingress)
+	if err != nil {
+		return reason, err
 	}
 	gw.Status.Addresses = addresses
 	return "", nil
