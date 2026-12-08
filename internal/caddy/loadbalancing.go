@@ -4,6 +4,11 @@
 package caddy
 
 import (
+	"net/http"
+	"sort"
+	"strings"
+
+	"github.com/butlergroup/caddy-gateway/internal/caddyv2/caddyhttp/headers"
 	"github.com/butlergroup/caddy-gateway/internal/caddyv2/caddyhttp/reverseproxy"
 )
 
@@ -22,15 +27,61 @@ type backendPool struct {
 	// makes the pool use weighted round-robin instead of Caddy's default
 	// (random) selection.
 	weighted bool
+
+	// requestHeaders is the per-backendRef request header modification. It is
+	// part of the pool key: one reverse_proxy carries one header handler, so
+	// backends that want different headers cannot share an upstream pool.
+	requestHeaders *headers.HeaderOps
 }
 
 // backendPoolKey identifies the pool a backend belongs to.
-func backendPoolKey(bTLSPolicyName string, appProtocol *string) string {
+func backendPoolKey(bTLSPolicyName string, appProtocol *string, requestHeaders *headers.HeaderOps) string {
 	protocol := ""
 	if appProtocol != nil {
 		protocol = string(*appProtocol)
 	}
-	return bTLSPolicyName + "|" + protocol
+	return bTLSPolicyName + "|" + protocol + "|" + headerOpsKey(requestHeaders)
+}
+
+// headerOpsKey renders header operations as a stable string so two backendRefs
+// asking for the same headers land in the same pool, and two asking for
+// different ones never do.
+func headerOpsKey(ops *headers.HeaderOps) string {
+	if ops == nil {
+		return ""
+	}
+
+	var b strings.Builder
+	appendHeaders := func(label string, h http.Header) {
+		if len(h) == 0 {
+			return
+		}
+		names := make([]string, 0, len(h))
+		for name := range h {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			values := append([]string(nil), h[name]...)
+			sort.Strings(values)
+			b.WriteString(label)
+			b.WriteString(":")
+			b.WriteString(strings.ToLower(name))
+			b.WriteString("=")
+			b.WriteString(strings.Join(values, ","))
+			b.WriteString(";")
+		}
+	}
+	appendHeaders("add", ops.Add)
+	appendHeaders("set", ops.Set)
+	if len(ops.Delete) > 0 {
+		names := append([]string(nil), ops.Delete...)
+		sort.Strings(names)
+		b.WriteString("del=")
+		b.WriteString(strings.Join(names, ","))
+		b.WriteString(";")
+	}
+	return b.String()
 }
 
 // weightedRoundRobinPolicy is the Caddy module for weighted round-robin

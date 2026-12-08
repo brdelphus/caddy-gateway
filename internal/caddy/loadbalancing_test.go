@@ -5,12 +5,15 @@ package caddy
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
+
+	"github.com/butlergroup/caddy-gateway/internal/caddyv2/caddyhttp/headers"
 )
 
 // lbTestInput builds a Gateway with one HTTPRoute whose single rule points at
@@ -129,14 +132,23 @@ func TestGetHTTPServerSeparatesTransportPools(t *testing.T) {
 func TestBackendPoolKey(t *testing.T) {
 	h2c := "kubernetes.io/h2c"
 
-	if got, want := backendPoolKey("", nil), "|"; got != want {
-		t.Fatalf("backendPoolKey(\"\", nil) = %q, want %q", got, want)
+	if got, want := backendPoolKey("", nil, nil), "||"; got != want {
+		t.Fatalf("backendPoolKey(\"\", nil, nil) = %q, want %q", got, want)
 	}
-	if got, want := backendPoolKey("policy", &h2c), "policy|kubernetes.io/h2c"; got != want {
+	if got, want := backendPoolKey("policy", &h2c, nil), "policy|kubernetes.io/h2c|"; got != want {
 		t.Fatalf("backendPoolKey = %q, want %q", got, want)
 	}
-	if backendPoolKey("", nil) == backendPoolKey("", &h2c) {
+	if backendPoolKey("", nil, nil) == backendPoolKey("", &h2c, nil) {
 		t.Fatal("backends with different appProtocols must not share a pool")
+	}
+
+	withHeader := &headers.HeaderOps{Set: http.Header{"X-Backend": {"a"}}}
+	if backendPoolKey("", nil, nil) == backendPoolKey("", nil, withHeader) {
+		t.Fatal("backends with different request headers must not share a pool")
+	}
+	sameHeader := &headers.HeaderOps{Set: http.Header{"x-backend": {"a"}}}
+	if backendPoolKey("", nil, withHeader) != backendPoolKey("", nil, sameHeader) {
+		t.Fatal("header matching has to ignore case and key order")
 	}
 }
 

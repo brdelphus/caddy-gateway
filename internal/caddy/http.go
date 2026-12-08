@@ -525,10 +525,22 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 						}
 					}
 
-					key := backendPoolKey(bTLSPolicy.Name, sp.AppProtocol)
+					// Request header modification on the backendRef applies to
+					// this backend only, so it is part of the pool key: one
+					// reverse_proxy carries one header handler.
+					var requestHeaderOps *headers.HeaderOps
+					for _, f := range bf.Filters {
+						if f.Type != gatewayv1.HTTPRouteFilterRequestHeaderModifier || f.RequestHeaderModifier == nil {
+							continue
+						}
+						v := f.RequestHeaderModifier
+						requestHeaderOps = getHeaderReplacements(v.Add, v.Set, v.Remove)
+					}
+
+					key := backendPoolKey(bTLSPolicy.Name, sp.AppProtocol, requestHeaderOps)
 					pool, ok := pools[key]
 					if !ok {
-						pool = &backendPool{transport: transport}
+						pool = &backendPool{transport: transport, requestHeaders: requestHeaderOps}
 						pools[key] = pool
 						poolKeys = append(poolKeys, key)
 					}
@@ -555,15 +567,26 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 						return nil, err
 					}
 					applyRuleRetry(handler, rule)
+					// The pool's header ops are shared by every handler built
+					// from it, so copy before merging the Host rewrite in.
+					requestHeaderOps := cloneHeaderOps(pool.requestHeaders)
 					if backendHostRewrite != "" {
 						// Sent to the upstream as its Host (not the client's),
 						// which is what the API means by "replace the Host
 						// header value during forwarding".
-						handler.Headers = &headers.Handler{
-							Request: &headers.HeaderOps{
-								Set: http.Header{"Host": {backendHostRewrite}},
-							},
+						if requestHeaderOps == nil {
+							requestHeaderOps = &headers.HeaderOps{}
 						}
+						if requestHeaderOps.Set == nil {
+							requestHeaderOps.Set = http.Header{}
+						}
+						requestHeaderOps.Set.Set("Host", backendHostRewrite)
+					}
+					if requestHeaderOps != nil {
+						// Embedded in reverse_proxy, this type must not carry
+						// its "handler" key: Caddy rejects the whole config
+						// with `unknown field "handler"`.
+						handler.Headers = &headers.Handler{Request: requestHeaderOps}
 					}
 					if pool.weighted {
 						// Caddy's upstream has no weight field: the weights are
@@ -680,6 +703,25 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 		i.loadPems = append(i.loadPems, pair)
 	}
 	return s, nil
+}
+
+// cloneHeaderOps copies header operations so a handler built from a shared pool
+// can add to them without changing the pool the other handlers use.
+func cloneHeaderOps(ops *headers.HeaderOps) *headers.HeaderOps {
+	if ops == nil {
+		return nil
+	}
+	out := &headers.HeaderOps{}
+	if len(ops.Add) > 0 {
+		out.Add = ops.Add.Clone()
+	}
+	if len(ops.Set) > 0 {
+		out.Set = ops.Set.Clone()
+	}
+	if len(ops.Delete) > 0 {
+		out.Delete = append([]string(nil), ops.Delete...)
+	}
+	return out
 }
 
 func getHeaderReplacements(add, set []gatewayv1.HTTPHeader, remove []string) *headers.HeaderOps {

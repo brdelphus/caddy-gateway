@@ -55,6 +55,7 @@ func TestSupportedFeaturesIncludesImplementedBehaviour(t *testing.T) {
 		features.SupportBackendTLSPolicy,
 		features.SupportGatewayFrontendClientCertificateValidation,
 		features.SupportGatewayFrontendClientCertificateValidationInsecureFallback,
+		features.SupportHTTPRouteBackendRequestHeaderModification,
 		features.SupportTLSRoute,
 		features.SupportTCPRoute,
 		features.SupportUDPRoute,
