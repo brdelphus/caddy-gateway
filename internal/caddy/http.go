@@ -563,20 +563,32 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 		return s, nil
 	}
 
-	// Configure a TLS matcher.
+	// Build the listener's single connection policy.
+	//
+	// It has to be one policy, not several: Caddy uses the first policy that
+	// matches the ClientHello, and a policy without matchers matches
+	// everything, so a separate "options" policy behind an SNI-matched one
+	// would never apply, and a separate SNI policy in front of an options
+	// policy would shadow the options. The listener hostname narrows the SNI,
+	// the options apply on top of it.
+	//
+	// A listener with TLS but no hostname still needs this policy: without any
+	// connection policy Caddy treats the server as plain HTTP and the port
+	// serves cleartext.
+	policy := &caddytls.ConnectionPolicy{}
 	if hostname != "" {
 		snis, err := json.Marshal([]string{hostname})
 		if err != nil {
 			return nil, err
 		}
-		s.TLSConnPolicies = append(s.TLSConnPolicies, &caddytls.ConnectionPolicy{
-			Matchers: caddy.ModuleMap{
-				"sni": snis,
-			},
-		})
+		policy.Matchers = caddy.ModuleMap{
+			"sni": snis,
+		}
 	}
-
-	// TODO: support mapping additional TLS options via l.TLS.Options
+	if err := applyTLSOptions(policy, l.TLS.Options); err != nil {
+		return nil, err
+	}
+	s.TLSConnPolicies = append(s.TLSConnPolicies, policy)
 
 	for _, ref := range l.TLS.CertificateRefs {
 		pair, err := i.getCertKeyPEMPair(context.Background(), ref)
