@@ -173,9 +173,13 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 						// add the port to the Location header.
 						scheme = "{http.request.scheme}"
 
-						// If redirect scheme is empty, the redirect port MUST be the Gateway
-						// Listener port.
-						port = int(l.Port)
+						// If redirect scheme is empty *and* no port was asked for,
+						// the redirect port MUST be the Gateway Listener port.
+						// An explicit `requestRedirect.port` outranks it: it is the
+						// whole point of a port redirect.
+						if port == 0 {
+							port = int(l.Port)
+						}
 					}
 
 					var hostname string
