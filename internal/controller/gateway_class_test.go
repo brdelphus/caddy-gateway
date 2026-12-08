@@ -51,6 +51,9 @@ func TestSupportedFeaturesIncludesImplementedBehaviour(t *testing.T) {
 		features.SupportHTTPRouteRetryConnectionError,
 		features.SupportReferenceGrant,
 		features.SupportGRPCRoute,
+		features.SupportTLSRoute,
+		features.SupportTCPRoute,
+		features.SupportUDPRoute,
 	}
 
 	for _, want := range implemented {

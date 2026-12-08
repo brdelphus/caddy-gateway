@@ -200,6 +200,7 @@ func supportedFeatures() []gatewayv1.SupportedFeature {
 
 		{Name: gatewayv1.FeatureName(features.SupportGRPCRoute)},
 		{Name: gatewayv1.FeatureName(features.SupportReferenceGrant)},
+		{Name: gatewayv1.FeatureName(features.SupportTCPRoute)},
 		{Name: gatewayv1.FeatureName(features.SupportTLSRoute)}, // TODO: only add if TLSRoute CRDs are installed?
 		{Name: gatewayv1.FeatureName(features.SupportUDPRoute)}, // TODO: only add if UDPRoute CRDs are installed?
 	}
