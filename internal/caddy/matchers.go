@@ -4,6 +4,8 @@
 package caddy
 
 import (
+	"strings"
+
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	"github.com/butlergroup/caddy-gateway/internal/caddyv2/caddyhttp"
@@ -78,4 +80,19 @@ func (i *Input) getMethodMatcher(matcher *caddyhttp.Match, m *gatewayv1.HTTPMeth
 	}
 	matcher.Method = caddyhttp.MatchMethod{string(*m)}
 	return nil
+}
+
+// matchedPathPrefix returns the literal path prefix used by a rule's path
+// match, without the "*" Caddy appends to PathPrefix matches. It returns an
+// empty string when the matcher does not use a path prefix match, so callers
+// know there is no prefix to strip.
+func matchedPathPrefix(matcher *caddyhttp.Match) string {
+	if matcher == nil || len(matcher.Path) == 0 {
+		return ""
+	}
+	prefix := matcher.Path[0]
+	if !strings.HasSuffix(prefix, "*") {
+		return ""
+	}
+	return strings.TrimSuffix(prefix, "*")
 }

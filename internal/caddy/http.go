@@ -114,6 +114,10 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 						break
 					}
 					var location strings.Builder
+					// Set when the redirect replaces a matched path prefix:
+					// the request path has to be stripped before the response
+					// is written for {http.request.uri} to be correct.
+					var redirectStripPrefix string
 
 					// Get the port, if it is not explicitly set, it will be
 					// inferred via the scheme or gateway listener later.
@@ -193,7 +197,30 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 							}
 							location.WriteString(path)
 						case gatewayv1.PrefixMatchHTTPPathModifier:
-							// TODO: implement
+							if p.ReplacePrefixMatch == nil {
+								break
+							}
+							// The Location has to carry the path *after* the
+							// matched prefix. Caddy placeholders cannot replace a
+							// prefix, so the request path is stripped right
+							// before the response is written and
+							// {http.request.uri} supplies what is left.
+							redirectStripPrefix = matchedPathPrefix(matcher)
+							replacement := *p.ReplacePrefixMatch
+							if replacement != "/" && strings.HasSuffix(replacement, "/") {
+								replacement = strings.TrimSuffix(replacement, "/")
+							}
+							if !strings.HasPrefix(replacement, "/") {
+								replacement = "/" + replacement
+							}
+							if replacement == "/" {
+								// Nothing to prepend, the stripped path is the
+								// whole Location path.
+								location.WriteString("{http.request.uri}")
+								break
+							}
+							location.WriteString(replacement)
+							location.WriteString("{http.request.uri}")
 						}
 					} else {
 						// Keep the path the same (this is a Caddy placeholder).
@@ -205,11 +232,25 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 						statusCode = *v.StatusCode
 					}
 					// handler was previously a subroute here
-					handler = &caddyhttp.StaticResponse{
+					redirect := &caddyhttp.StaticResponse{
 						Headers: http.Header{
 							textproto.CanonicalMIMEHeaderKey("Location"): {location.String()},
 						},
 						StatusCode: caddyhttp.WeakString(strconv.Itoa(statusCode)),
+					}
+					if redirectStripPrefix != "" && redirectStripPrefix != "/" {
+						// Rewrite the path, then answer: the placeholder in the
+						// Location is rendered from the stripped request.
+						handler = &caddyhttp.Subroute{
+							Routes: []caddyhttp.Route{{
+								Handlers: []caddyhttp.Handler{
+									&rewrite.Rewrite{StripPathPrefix: redirectStripPrefix},
+									redirect,
+								},
+							}},
+						}
+					} else {
+						handler = redirect
 					}
 
 					// TODO: this is what caddy does for a `redir` directive,
@@ -242,35 +283,33 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 							if p.ReplacePrefixMatch == nil {
 								break
 							}
-							// TODO: try not to explode while implementing
-							// ref; https://gateway-api.sigs.k8s.io/guides/http-redirect-rewrite/?h=replacepre#rewrites
-							//
-							// I'm unsure how to map this to Caddy as it seems like
-							// we need to know the request path in order to replace the prefix.
-							// ref; https://caddyserver.com/docs/caddyfile/directives/uri#examples
-							//
-							// We may be able to take advantage of URI placeholders.
-							// ref; https://caddyserver.com/docs/json/apps/http/#docs
-
 							replacement := *p.ReplacePrefixMatch
-
-							// Caddy-specific: if the replacement is `/`, use the
-							// pre-existing strip_path_prefix option.
-							if replacement == "/" && len(matcher.Path) > 0 {
-								path := matcher.Path[0]
-								path = strings.TrimSuffix(path, "*")
-								rw.StripPathPrefix = path
+							if !strings.HasPrefix(replacement, "/") {
+								replacement = "/" + replacement
 							}
-
-							//rw.URISubstring = []rewrite.SubstrReplacer{
-							//	{
-							//		Find: "",
-							//		Replace: *p.ReplacePrefixMatch,
-							//	},
-							//}
+							prefix := matchedPathPrefix(matcher)
+							if prefix == "" || prefix == "/" {
+								// Nothing to strip: the replacement is simply
+								// prepended to the request path.
+								rw.URI = replacement + "{http.request.uri}"
+								break
+							}
+							// Caddy has no "replace prefix" rewrite: strip the
+							// matched prefix and prepend the replacement to
+							// whatever is left. Two handlers, one chain.
+							handler = &caddyhttp.Subroute{
+								Routes: []caddyhttp.Route{{
+									Handlers: []caddyhttp.Handler{
+										&rewrite.Rewrite{StripPathPrefix: prefix},
+										&rewrite.Rewrite{URI: replacement + "{http.request.uri}"},
+									},
+								}},
+							}
 						}
 					}
-					handler = rw
+					if handler == nil {
+						handler = rw
+					}
 				case gatewayv1.HTTPRouteFilterRequestMirror:
 					v := f.RequestMirror
 					if v == nil {
