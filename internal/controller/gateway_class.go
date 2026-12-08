@@ -163,6 +163,7 @@ func supportedFeatures() []gatewayv1.SupportedFeature {
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRoute)},
 		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteDestinationPortMatching)},
 		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteBackendRequestHeaderModification)}, // TODO: do we already support this?
+		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteNamedRouteRule)},
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteQueryParamMatching)},
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteMethodMatching)},
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteResponseHeaderModification)},
