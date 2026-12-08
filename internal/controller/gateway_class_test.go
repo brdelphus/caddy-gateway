@@ -41,6 +41,7 @@ func TestSupportedFeaturesIncludesImplementedBehaviour(t *testing.T) {
 		features.SupportGatewayPort8080,
 		features.SupportGatewayStaticAddresses,
 		features.SupportGatewayAddressEmpty,
+		features.SupportGatewayHTTPListenerIsolation,
 		features.SupportHTTPRouteBackendTimeout,
 		features.SupportHTTPRouteRetry,
 		features.SupportHTTPRouteRetryConnectionError,
