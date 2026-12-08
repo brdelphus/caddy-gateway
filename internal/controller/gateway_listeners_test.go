@@ -1,0 +1,308 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: Copyright (c) 2024 Matthew Penner
+
+package controller
+
+import (
+	"context"
+	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
+	gatewayv1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
+	gatewayv1alpha3 "sigs.k8s.io/gateway-api/apis/v1alpha3"
+	gatewayv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
+)
+
+func listenerTestScheme(t *testing.T) *runtime.Scheme {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	for _, add := range []func(*runtime.Scheme) error{
+		corev1.AddToScheme,
+		gatewayv1.AddToScheme,
+		gatewayv1alpha2.AddToScheme,
+		gatewayv1alpha3.AddToScheme,
+		gatewayv1beta1.AddToScheme,
+	} {
+		if err := add(scheme); err != nil {
+			t.Fatalf("adding to scheme: %v", err)
+		}
+	}
+	return scheme
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func listenerTestGateway(listeners ...gatewayv1.Listener) *gatewayv1.Gateway {
+	return &gatewayv1.Gateway{
+		ObjectMeta: metav1.ObjectMeta{Name: "caddy", Namespace: "caddy-system"},
+		Spec:       gatewayv1.GatewaySpec{Listeners: listeners},
+	}
+}
+
+func listenerTestSecret(name string) *corev1.Secret {
+	return &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "caddy-system"},
+		Type:       corev1.SecretTypeTLS,
+		Data:       map[string][]byte{"tls.crt": []byte("x"), "tls.key": []byte("y")},
+	}
+}
+
+func programmedCondition() metav1.Condition {
+	return metav1.Condition{
+		Status:  metav1.ConditionTrue,
+		Reason:  string(gatewayv1.ListenerReasonProgrammed),
+		Message: "Listener programmed",
+	}
+}
+
+func conditionOf(t *testing.T, ls gatewayv1.ListenerStatus, conditionType gatewayv1.ListenerConditionType) metav1.Condition {
+	t.Helper()
+	for _, c := range ls.Conditions {
+		if c.Type == string(conditionType) {
+			return c
+		}
+	}
+	t.Fatalf("listener %q has no %q condition, got %+v", ls.Name, conditionType, ls.Conditions)
+	return metav1.Condition{}
+}
+
+func TestSupportedKindsForListener(t *testing.T) {
+	group := gatewayv1.Group(gatewayv1.GroupName)
+
+	cases := []struct {
+		name     string
+		listener gatewayv1.Listener
+		want     []string
+	}{
+		{
+			name:     "http",
+			listener: gatewayv1.Listener{Name: "http", Port: 80, Protocol: gatewayv1.HTTPProtocolType},
+			want:     []string{"HTTPRoute", "GRPCRoute"},
+		},
+		{
+			name:     "https",
+			listener: gatewayv1.Listener{Name: "https", Port: 443, Protocol: gatewayv1.HTTPSProtocolType},
+			want:     []string{"HTTPRoute", "GRPCRoute"},
+		},
+		{
+			name:     "tls",
+			listener: gatewayv1.Listener{Name: "tls", Port: 8443, Protocol: gatewayv1.TLSProtocolType},
+			want:     []string{"TLSRoute"},
+		},
+		{
+			name:     "tcp",
+			listener: gatewayv1.Listener{Name: "tcp", Port: 9000, Protocol: gatewayv1.TCPProtocolType},
+			want:     []string{"TCPRoute"},
+		},
+		{
+			name:     "udp",
+			listener: gatewayv1.Listener{Name: "udp", Port: 9001, Protocol: gatewayv1.UDPProtocolType},
+			want:     []string{"UDPRoute"},
+		},
+		{
+			name: "explicit allowedRoutes wins",
+			listener: gatewayv1.Listener{
+				Name:     "http",
+				Port:     80,
+				Protocol: gatewayv1.HTTPProtocolType,
+				AllowedRoutes: &gatewayv1.AllowedRoutes{
+					Kinds: []gatewayv1.RouteGroupKind{{Group: &group, Kind: "HTTPRoute"}},
+				},
+			},
+			want: []string{"HTTPRoute"},
+		},
+		{
+			name:     "unknown protocol supports nothing",
+			listener: gatewayv1.Listener{Name: "weird", Port: 1234, Protocol: gatewayv1.ProtocolType("SCTP")},
+			want:     nil,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := supportedKindsForListener(tc.listener)
+			if len(got) != len(tc.want) {
+				t.Fatalf("got %d kinds, want %d (%+v)", len(got), len(tc.want), got)
+			}
+			for i, kind := range tc.want {
+				if string(got[i].Kind) != kind {
+					t.Fatalf("kind %d = %q, want %q", i, got[i].Kind, kind)
+				}
+			}
+		})
+	}
+}
+
+func TestListenerStatusesAttachedRoutes(t *testing.T) {
+	gw := listenerTestGateway(
+		gatewayv1.Listener{Name: "http", Port: 80, Protocol: gatewayv1.HTTPProtocolType},
+		gatewayv1.Listener{Name: "https", Port: 443, Protocol: gatewayv1.HTTPSProtocolType},
+	)
+
+	httpRoute := func(name string, section *gatewayv1.SectionName) gatewayv1.HTTPRoute {
+		ref := gatewayv1.ParentReference{
+			Name:      "caddy",
+			Namespace: ptr(gatewayv1.Namespace("caddy-system")),
+		}
+		if section != nil {
+			ref.SectionName = section
+		}
+		return gatewayv1.HTTPRoute{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "demo"},
+			Spec:       gatewayv1.HTTPRouteSpec{CommonRouteSpec: gatewayv1.CommonRouteSpec{ParentRefs: []gatewayv1.ParentReference{ref}}},
+		}
+	}
+
+	grpcRoute := gatewayv1.GRPCRoute{
+		ObjectMeta: metav1.ObjectMeta{Name: "grpc", Namespace: "demo"},
+		Spec: gatewayv1.GRPCRouteSpec{
+			CommonRouteSpec: gatewayv1.CommonRouteSpec{
+				ParentRefs: []gatewayv1.ParentReference{{
+					Name:        "caddy",
+					Namespace:   ptr(gatewayv1.Namespace("caddy-system")),
+					SectionName: ptr(gatewayv1.SectionName("https")),
+				}},
+			},
+		},
+	}
+
+	sets := attachedRouteSets{
+		http: []gatewayv1.HTTPRoute{
+			httpRoute("only-http", ptr(gatewayv1.SectionName("http"))),
+			httpRoute("every-listener", nil),
+		},
+		grpc: []gatewayv1.GRPCRoute{grpcRoute},
+	}
+
+	c := fake.NewClientBuilder().WithScheme(listenerTestScheme(t)).Build()
+	statuses := listenerStatuses(context.Background(), c, gw, sets, programmedCondition())
+	if len(statuses) != 2 {
+		t.Fatalf("expected 2 listener statuses, got %d", len(statuses))
+	}
+
+	byName := map[gatewayv1.SectionName]gatewayv1.ListenerStatus{}
+	for _, ls := range statuses {
+		byName[ls.Name] = ls
+	}
+
+	if got := byName["http"].AttachedRoutes; got != 2 {
+		t.Fatalf("http listener attached routes = %d, want 2", got)
+	}
+	if got := byName["https"].AttachedRoutes; got != 2 {
+		t.Fatalf("https listener attached routes = %d, want 2 (the route without sectionName plus the gRPC route)", got)
+	}
+
+	if c := conditionOf(t, byName["http"], gatewayv1.ListenerConditionAccepted); c.Status != metav1.ConditionTrue {
+		t.Fatalf("expected accepted=true, got %+v", c)
+	}
+	if c := conditionOf(t, byName["http"], gatewayv1.ListenerConditionProgrammed); c.Status != metav1.ConditionTrue {
+		t.Fatalf("expected programmed=true, got %+v", c)
+	}
+}
+
+func TestListenerStatusesResolvedRefsMissingSecret(t *testing.T) {
+	gw := listenerTestGateway(gatewayv1.Listener{
+		Name:     "https",
+		Port:     443,
+		Protocol: gatewayv1.HTTPSProtocolType,
+		TLS: &gatewayv1.ListenerTLSConfig{
+			Mode: ptr(gatewayv1.TLSModeTerminate),
+			CertificateRefs: []gatewayv1.SecretObjectReference{{
+				Kind: ptr(gatewayv1.Kind("Secret")),
+				Name: "gateway-tls",
+			}},
+		},
+	})
+
+	// Missing secret: ResolvedRefs must be false, and the listener must say why.
+	c := fake.NewClientBuilder().WithScheme(listenerTestScheme(t)).Build()
+	statuses := listenerStatuses(context.Background(), c, gw, attachedRouteSets{}, programmedCondition())
+	cond := conditionOf(t, statuses[0], gatewayv1.ListenerConditionResolvedRefs)
+	if cond.Status != metav1.ConditionFalse {
+		t.Fatalf("expected resolvedRefs=false for a missing secret, got %+v", cond)
+	}
+	if cond.Reason != string(gatewayv1.ListenerReasonInvalidCertificateRef) {
+		t.Fatalf("expected reason InvalidCertificateRef, got %q", cond.Reason)
+	}
+
+	// With the secret present the reference resolves.
+	c = fake.NewClientBuilder().
+		WithScheme(listenerTestScheme(t)).
+		WithObjects(listenerTestSecret("gateway-tls")).
+		Build()
+	statuses = listenerStatuses(context.Background(), c, gw, attachedRouteSets{}, programmedCondition())
+	cond = conditionOf(t, statuses[0], gatewayv1.ListenerConditionResolvedRefs)
+	if cond.Status != metav1.ConditionTrue {
+		t.Fatalf("expected resolvedRefs=true with the secret in place, got %+v", cond)
+	}
+}
+
+func TestListenerStatusesConflict(t *testing.T) {
+	gw := listenerTestGateway(
+		// Two listeners on port 80 where one has no hostname at all: they can
+		// both match the same request.
+		gatewayv1.Listener{Name: "http", Port: 80, Protocol: gatewayv1.HTTPProtocolType},
+		gatewayv1.Listener{
+			Name:     "http-lab",
+			Port:     80,
+			Protocol: gatewayv1.HTTPProtocolType,
+			Hostname: ptr(gatewayv1.Hostname("lab.delphus.org")),
+		},
+	)
+
+	c := fake.NewClientBuilder().WithScheme(listenerTestScheme(t)).Build()
+	statuses := listenerStatuses(context.Background(), c, gw, attachedRouteSets{}, programmedCondition())
+
+	for _, ls := range statuses {
+		conflicted := conditionOf(t, ls, gatewayv1.ListenerConditionConflicted)
+		if conflicted.Status != metav1.ConditionTrue {
+			t.Fatalf("listener %q: expected conflicted=true, got %+v", ls.Name, conflicted)
+		}
+		accepted := conditionOf(t, ls, gatewayv1.ListenerConditionAccepted)
+		if accepted.Status != metav1.ConditionFalse {
+			t.Fatalf("listener %q: expected accepted=false on a conflict, got %+v", ls.Name, accepted)
+		}
+	}
+}
+
+func TestListenerStatusesNoConflictOnDifferentPorts(t *testing.T) {
+	gw := listenerTestGateway(
+		gatewayv1.Listener{Name: "http", Port: 80, Protocol: gatewayv1.HTTPProtocolType},
+		gatewayv1.Listener{Name: "https", Port: 443, Protocol: gatewayv1.HTTPSProtocolType},
+	)
+
+	c := fake.NewClientBuilder().WithScheme(listenerTestScheme(t)).Build()
+	statuses := listenerStatuses(context.Background(), c, gw, attachedRouteSets{}, programmedCondition())
+
+	for _, ls := range statuses {
+		if c := conditionOf(t, ls, gatewayv1.ListenerConditionConflicted); c.Status != metav1.ConditionFalse {
+			t.Fatalf("listener %q: expected conflicted=false, got %+v", ls.Name, c)
+		}
+	}
+}
+
+func TestHostnamesOverlap(t *testing.T) {
+	host := func(v string) *gatewayv1.Hostname { return ptr(gatewayv1.Hostname(v)) }
+
+	cases := []struct {
+		a, b *gatewayv1.Hostname
+		want bool
+	}{
+		{nil, host("a.example.com"), true},
+		{host("a.example.com"), host("a.example.com"), true},
+		{host("a.example.com"), host("b.example.com"), false},
+		{host("*.example.com"), host("a.example.com"), true},
+		{host("*.example.com"), host("example.com"), true},
+		{host("*.example.com"), host("a.other.com"), false},
+	}
+
+	for _, tc := range cases {
+		if got := hostnamesOverlap(tc.a, tc.b); got != tc.want {
+			t.Fatalf("hostnamesOverlap(%v, %v) = %v, want %v", tc.a, tc.b, got, tc.want)
+		}
+	}
+}

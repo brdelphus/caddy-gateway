@@ -278,15 +278,39 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	//	Message: "",
 	//})
 
+	httpRoutes := r.filterHTTPRoutesByGateway(ctx, gw, httpRouteList.Items)
+	grpcRoutes := r.filterGRPCRoutesByGateway(ctx, gw, grpcRouteList.Items)
+	tcpRoutes := r.filterTCPRoutesByGateway(ctx, gw, tcpRouteList.Items)
+	tlsRoutes := r.filterTLSRoutesByGateway(ctx, gw, tlsRouteList.Items)
+	udpRoutes := r.filterUDPRoutesByGateway(ctx, gw, udpRouteList.Items)
+
+	sets := attachedRouteSets{
+		http: httpRoutes,
+		grpc: grpcRoutes,
+		tcp:  tcpRoutes,
+		tls:  tlsRoutes,
+		udp:  udpRoutes,
+	}
+	// Programmed is unknown until the config reaches the data plane: report the
+	// listeners as pending and fill in the real value once we know it.
+	setListenerStatus := func(c metav1.Condition) {
+		gw.Status.Listeners = listenerStatuses(ctx, r.Client, gw, sets, c)
+	}
+	setListenerStatus(metav1.Condition{
+		Status:  metav1.ConditionFalse,
+		Reason:  "Pending",
+		Message: "Gateway is being programmed",
+	})
+
 	i := &caddy.Input{
 		Gateway:      original,
 		GatewayClass: gwc,
 
-		HTTPRoutes: r.filterHTTPRoutesByGateway(ctx, gw, httpRouteList.Items),
-		GRPCRoutes: r.filterGRPCRoutesByGateway(ctx, gw, grpcRouteList.Items),
-		TCPRoutes:  r.filterTCPRoutesByGateway(ctx, gw, tcpRouteList.Items),
-		TLSRoutes:  r.filterTLSRoutesByGateway(ctx, gw, tlsRouteList.Items),
-		UDPRoutes:  r.filterUDPRoutesByGateway(ctx, gw, udpRouteList.Items),
+		HTTPRoutes: httpRoutes,
+		GRPCRoutes: grpcRoutes,
+		TCPRoutes:  tcpRoutes,
+		TLSRoutes:  tlsRoutes,
+		UDPRoutes:  udpRoutes,
 
 		Grants:             grantList.Items,
 		BackendTLSPolicies: backendTLSPolicyList.Items,
@@ -375,6 +399,11 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 			Reason:  string(reason),
 			Message: "Address is not ready",
 		})
+		setListenerStatus(metav1.Condition{
+			Status:  metav1.ConditionFalse,
+			Reason:  string(reason),
+			Message: "Address is not ready",
+		})
 		return r.handleReconcileErrorWithStatus(ctx, err, original, gw)
 	}
 	meta.SetStatusCondition(&gw.Status.Conditions, metav1.Condition{
@@ -382,6 +411,11 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		Status:  metav1.ConditionTrue,
 		Reason:  string(gatewayv1.GatewayReasonProgrammed),
 		Message: "Gateway has been programmed",
+	})
+	setListenerStatus(metav1.Condition{
+		Status:  metav1.ConditionTrue,
+		Reason:  string(gatewayv1.ListenerReasonProgrammed),
+		Message: "Listener programmed",
 	})
 	if err := r.updateStatus(ctx, original, gw); err != nil {
 		return ctrl.Result{}, fmt.Errorf("failed to update Gateway status: %w", err)
