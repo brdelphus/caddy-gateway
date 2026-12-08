@@ -11,6 +11,7 @@ import (
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
 	"github.com/butlergroup/caddy-gateway/internal/caddyv2/caddyhttp"
+	"github.com/butlergroup/caddy-gateway/internal/caddyv2/caddytls"
 )
 
 func tlsOptions(kv map[string]string) map[gatewayv1.AnnotationKey]gatewayv1.AnnotationValue {
@@ -23,17 +24,18 @@ func tlsOptions(kv map[string]string) map[gatewayv1.AnnotationKey]gatewayv1.Anno
 
 func TestGetTLSConnectionPolicy(t *testing.T) {
 	t.Run("no options", func(t *testing.T) {
-		policy, err := getTLSConnectionPolicy(nil)
-		if err != nil {
+		policy := &caddytls.ConnectionPolicy{}
+		if err := applyTLSOptions(policy, nil); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if policy != nil {
-			t.Fatalf("expected no policy, got %+v", policy)
+		if policy.ProtocolMin != "" || policy.ProtocolMax != "" || len(policy.ALPN) != 0 {
+			t.Fatalf("expected an untouched policy, got %+v", policy)
 		}
 	})
 
 	t.Run("versions, ciphers, curves, alpn", func(t *testing.T) {
-		policy, err := getTLSConnectionPolicy(tlsOptions(map[string]string{
+		policy := &caddytls.ConnectionPolicy{}
+		err := applyTLSOptions(policy, tlsOptions(map[string]string{
 			OptionTLSMinVersion:   "1.2",
 			OptionTLSMaxVersion:   "TLS1.3",
 			OptionTLSCipherSuites: "TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384",
@@ -66,7 +68,7 @@ func TestGetTLSConnectionPolicy(t *testing.T) {
 	})
 
 	t.Run("unknown option is an error", func(t *testing.T) {
-		_, err := getTLSConnectionPolicy(tlsOptions(map[string]string{
+		err := applyTLSOptions(&caddytls.ConnectionPolicy{}, tlsOptions(map[string]string{
 			"caddy.butlergroup.dev/tls-nao-existe": "1",
 		}))
 		if err == nil || !strings.Contains(err.Error(), "unsupported listener TLS option") {
@@ -75,7 +77,7 @@ func TestGetTLSConnectionPolicy(t *testing.T) {
 	})
 
 	t.Run("invalid version is an error", func(t *testing.T) {
-		_, err := getTLSConnectionPolicy(tlsOptions(map[string]string{
+		err := applyTLSOptions(&caddytls.ConnectionPolicy{}, tlsOptions(map[string]string{
 			OptionTLSMinVersion: "2.0",
 		}))
 		if err == nil || !strings.Contains(err.Error(), "unsupported TLS version") {
@@ -84,7 +86,7 @@ func TestGetTLSConnectionPolicy(t *testing.T) {
 	})
 
 	t.Run("min above max is an error", func(t *testing.T) {
-		_, err := getTLSConnectionPolicy(tlsOptions(map[string]string{
+		err := applyTLSOptions(&caddytls.ConnectionPolicy{}, tlsOptions(map[string]string{
 			OptionTLSMinVersion: "1.3",
 			OptionTLSMaxVersion: "1.2",
 		}))
@@ -94,7 +96,7 @@ func TestGetTLSConnectionPolicy(t *testing.T) {
 	})
 
 	t.Run("empty value is an error", func(t *testing.T) {
-		_, err := getTLSConnectionPolicy(tlsOptions(map[string]string{
+		err := applyTLSOptions(&caddytls.ConnectionPolicy{}, tlsOptions(map[string]string{
 			OptionTLSMinVersion: "  ",
 		}))
 		if err == nil || !strings.Contains(err.Error(), "is empty") {

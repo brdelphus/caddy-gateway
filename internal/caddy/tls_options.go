@@ -66,12 +66,12 @@ var tlsVersionAliases = map[string]string{
 	"versiontls13": "tls1.3",
 }
 
-// getTLSConnectionPolicy translates a listener's TLS options into a Caddy
-// connection policy. Each listener gets its own Caddy server, so an
-// un-matched policy applies to that listener only.
-func getTLSConnectionPolicy(options map[gatewayv1.AnnotationKey]gatewayv1.AnnotationValue) (*caddytls.ConnectionPolicy, error) {
+// applyTLSOptions translates a listener's TLS options onto its connection
+// policy. Each listener has exactly one policy, so the options apply to every
+// handshake on that listener.
+func applyTLSOptions(policy *caddytls.ConnectionPolicy, options map[gatewayv1.AnnotationKey]gatewayv1.AnnotationValue) error {
 	if len(options) == 0 {
-		return nil, nil
+		return nil
 	}
 
 	// Sorted keys keep validation errors stable between reconciles.
@@ -81,24 +81,23 @@ func getTLSConnectionPolicy(options map[gatewayv1.AnnotationKey]gatewayv1.Annota
 	}
 	sort.Strings(keys)
 
-	policy := &caddytls.ConnectionPolicy{}
 	for _, key := range keys {
 		value := strings.TrimSpace(string(options[gatewayv1.AnnotationKey(key)]))
 		if value == "" {
-			return nil, fmt.Errorf("listener TLS option %q is empty", key)
+			return fmt.Errorf("listener TLS option %q is empty", key)
 		}
 
 		switch key {
 		case OptionTLSMinVersion:
 			version, err := normalizeTLSVersion(value)
 			if err != nil {
-				return nil, fmt.Errorf("listener TLS option %q: %w", key, err)
+				return fmt.Errorf("listener TLS option %q: %w", key, err)
 			}
 			policy.ProtocolMin = version
 		case OptionTLSMaxVersion:
 			version, err := normalizeTLSVersion(value)
 			if err != nil {
-				return nil, fmt.Errorf("listener TLS option %q: %w", key, err)
+				return fmt.Errorf("listener TLS option %q: %w", key, err)
 			}
 			policy.ProtocolMax = version
 		case OptionTLSCipherSuites:
@@ -110,16 +109,16 @@ func getTLSConnectionPolicy(options map[gatewayv1.AnnotationKey]gatewayv1.Annota
 		case OptionTLSDefaultSNI:
 			policy.DefaultSNI = value
 		default:
-			return nil, fmt.Errorf("unsupported listener TLS option %q", key)
+			return fmt.Errorf("unsupported listener TLS option %q", key)
 		}
 	}
 
 	if policy.ProtocolMin != "" && policy.ProtocolMax != "" &&
 		tlsVersionOrder(policy.ProtocolMin) > tlsVersionOrder(policy.ProtocolMax) {
-		return nil, fmt.Errorf("listener TLS options set a minimum version (%s) above the maximum (%s)", policy.ProtocolMin, policy.ProtocolMax)
+		return fmt.Errorf("listener TLS options set a minimum version (%s) above the maximum (%s)", policy.ProtocolMin, policy.ProtocolMax)
 	}
 
-	return policy, nil
+	return nil
 }
 
 // normalizeTLSVersion accepts the common spellings of a TLS version and

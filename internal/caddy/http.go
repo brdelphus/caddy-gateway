@@ -500,37 +500,32 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 		return s, nil
 	}
 
-	// Configure a TLS matcher.
+	// Build the listener's single connection policy.
+	//
+	// It has to be one policy, not several: Caddy uses the first policy that
+	// matches the ClientHello, and a policy without matchers matches
+	// everything, so a separate "options" policy behind an SNI-matched one
+	// would never apply, and a separate SNI policy in front of an options
+	// policy would shadow the options. The listener hostname narrows the SNI,
+	// the options apply on top of it.
+	//
+	// A listener with TLS but no hostname still needs this policy: without any
+	// connection policy Caddy treats the server as plain HTTP and the port
+	// serves cleartext.
+	policy := &caddytls.ConnectionPolicy{}
 	if hostname != "" {
 		snis, err := json.Marshal([]string{hostname})
 		if err != nil {
 			return nil, err
 		}
-		s.TLSConnPolicies = append(s.TLSConnPolicies, &caddytls.ConnectionPolicy{
-			Matchers: caddy.ModuleMap{
-				"sni": snis,
-			},
-		})
+		policy.Matchers = caddy.ModuleMap{
+			"sni": snis,
+		}
 	}
-
-	// Make sure the server actually terminates TLS. Caddy treats a server with
-	// no connection policy as plain HTTP, so an HTTPS listener without a
-	// hostname (which is what adds the SNI matcher above) used to serve
-	// cleartext on its port and fail every handshake.
-	if len(s.TLSConnPolicies) == 0 {
-		s.TLSConnPolicies = append(s.TLSConnPolicies, &caddytls.ConnectionPolicy{})
-	}
-
-	// Map the listener's TLS options onto a connection policy. The policy has
-	// no matchers on purpose: each listener gets its own Caddy server, so it
-	// applies to every handshake on this listener.
-	policy, err := getTLSConnectionPolicy(l.TLS.Options)
-	if err != nil {
+	if err := applyTLSOptions(policy, l.TLS.Options); err != nil {
 		return nil, err
 	}
-	if policy != nil {
-		s.TLSConnPolicies = append(s.TLSConnPolicies, policy)
-	}
+	s.TLSConnPolicies = append(s.TLSConnPolicies, policy)
 
 	for _, ref := range l.TLS.CertificateRefs {
 		pair, err := i.getCertKeyPEMPair(context.Background(), ref)
