@@ -169,9 +169,10 @@ func (r *HTTPRouteReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 			routechecks.CheckGatewayMatchingPorts,
 			routechecks.CheckGatewayMatchingHostnames,
 			routechecks.CheckGatewayMatchingSection,
-			// Filters last: a route that is not even allowed on this Gateway
-			// should report that, not the filter.
+			// Filters and rule options last: a route that is not even allowed
+			// on this Gateway should report that, not the filter.
 			routechecks.CheckUnsupportedFilters,
+			routechecks.CheckUnsupportedOptions,
 		} {
 			continueCheck, err := fn(i, parent)
 			if err != nil {

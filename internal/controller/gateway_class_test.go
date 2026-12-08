@@ -39,6 +39,9 @@ func TestSupportedFeaturesIncludesImplementedBehaviour(t *testing.T) {
 		features.SupportHTTPRouteHostRewrite, // URLRewrite.Hostname -> upstream Host
 		features.SupportHTTPRouteParentRefPort,
 		features.SupportGatewayPort8080,
+		features.SupportHTTPRouteBackendTimeout,
+		features.SupportHTTPRouteRetry,
+		features.SupportHTTPRouteRetryConnectionError,
 		features.SupportReferenceGrant,
 		features.SupportGRPCRoute,
 	}
@@ -60,6 +63,7 @@ func TestSupportedFeaturesExcludesUnimplementedBehaviour(t *testing.T) {
 		features.SupportHTTPRouteRequestMirror, // no mirror handler in Caddy
 		features.SupportHTTPRouteRequestMultipleMirrors,
 		features.SupportHTTPRouteRequestPercentageMirror,
+		features.SupportHTTPRouteRequestTimeout, // no total request deadline in Caddy
 		features.SupportMesh,
 	}
 

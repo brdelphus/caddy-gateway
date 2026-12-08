@@ -8,11 +8,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"net"
 	"net/http"
 	"net/textproto"
 	"strconv"
 	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
@@ -539,6 +541,10 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 						Transport: pool.transport,
 						Upstreams: pool.upstreams,
 					}
+					if err := applyRuleTimeouts(handler, rule); err != nil {
+						return nil, err
+					}
+					applyRuleRetry(handler, rule)
 					if backendHostRewrite != "" {
 						// Sent to the upstream as its Host (not the client's),
 						// which is what the API means by "replace the Host
@@ -553,11 +559,14 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 						// Caddy's upstream has no weight field: the weights are
 						// passed to the weighted_round_robin selection policy,
 						// in the same order as the upstream pool.
-						handler.LoadBalancing = &reverseproxy.LoadBalancing{
-							SelectionPolicy: weightedRoundRobinPolicy{
-								Policy:  "weighted_round_robin",
-								Weights: pool.weights,
-							},
+						//
+						// Merged, not replaced: retry settings share this struct.
+						if handler.LoadBalancing == nil {
+							handler.LoadBalancing = &reverseproxy.LoadBalancing{}
+						}
+						handler.LoadBalancing.SelectionPolicy = weightedRoundRobinPolicy{
+							Policy:  "weighted_round_robin",
+							Weights: pool.weights,
 						}
 					}
 					ruleHandlers = append(ruleHandlers, handler)
@@ -688,4 +697,53 @@ func getHeaderReplacements(add, set []gatewayv1.HTTPHeader, remove []string) *he
 		ops.Set[name] = setValues[name]
 	}
 	return ops
+}
+
+// applyRuleTimeouts programs rules[].timeouts.backendRequest as the transport's
+// response header timeout: it bounds how long the upstream may take to start
+// answering, which is what the API means by "wait for a response from a
+// backend". rules[].timeouts.request (a total deadline for the whole exchange)
+// cannot be programmed and is rejected by routechecks instead.
+func applyRuleTimeouts(handler *reverseproxy.Handler, rule gatewayv1.HTTPRouteRule) error {
+	if rule.Timeouts == nil || rule.Timeouts.BackendRequest == nil {
+		return nil
+	}
+	d, err := time.ParseDuration(string(*rule.Timeouts.BackendRequest))
+	if err != nil {
+		return fmt.Errorf("invalid backendRequest timeout %q: %w", *rule.Timeouts.BackendRequest, err)
+	}
+	if d <= 0 {
+		return nil
+	}
+	transport, ok := handler.Transport.(*reverseproxy.HTTPTransport)
+	if !ok || transport == nil {
+		return fmt.Errorf("cannot apply backendRequest timeout to transport %T", handler.Transport)
+	}
+	transport.ResponseHeaderTimeout = caddy.Duration(d)
+	return nil
+}
+
+// applyRuleRetry programs rules[].retry. Caddy retries on connection errors and
+// on request matchers, so the status-code based half of the API is rejected in
+// routechecks rather than silently ignored.
+func applyRuleRetry(handler *reverseproxy.Handler, rule gatewayv1.HTTPRouteRule) {
+	if rule.Retry == nil {
+		return
+	}
+	// Retries and their pacing live on the load balancing struct in Caddy's
+	// config, so keep whatever selection policy is already there.
+	if handler.LoadBalancing == nil {
+		handler.LoadBalancing = &reverseproxy.LoadBalancing{}
+	}
+	if rule.Retry.Attempts != nil {
+		// The API counts attempts, Caddy counts retries after the first try.
+		if retries := *rule.Retry.Attempts - 1; retries > 0 {
+			handler.LoadBalancing.Retries = retries
+		}
+	}
+	if rule.Retry.Backoff != nil {
+		if d, err := time.ParseDuration(string(*rule.Retry.Backoff)); err == nil && d > 0 {
+			handler.LoadBalancing.TryInterval = caddy.Duration(d)
+		}
+	}
 }

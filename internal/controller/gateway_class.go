@@ -166,8 +166,10 @@ func supportedFeatures() []gatewayv1.SupportedFeature {
 		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteRequestMirror)},
 		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteRequestMultipleMirrors)},
 		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteRequestPercentageMirror)},
-		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteRequestTimeout)},
-		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteBackendTimeout)},
+		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteRequestTimeout)}, // no per-route total request deadline in Caddy
+		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteBackendTimeout)},
+		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteRetry)},
+		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteRetryConnectionError)},
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteParentRefPort)},
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteBackendProtocolH2C)},
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteBackendProtocolWebSocket)},
