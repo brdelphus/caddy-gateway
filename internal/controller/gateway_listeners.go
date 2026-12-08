@@ -115,7 +115,7 @@ func listenerStatuses(ctx context.Context, c client.Client, gw *gatewayv1.Gatewa
 			Message: programmed.Message,
 		})
 
-		ls.Conditions = normalizeConditions(ls.Conditions)
+		ls.Conditions = normalizeConditions(ls.Conditions, gw.GetGeneration())
 		statuses = append(statuses, ls)
 	}
 
@@ -124,11 +124,11 @@ func listenerStatuses(ctx context.Context, c client.Client, gw *gatewayv1.Gatewa
 
 // normalizeConditions stamps the observed generation and a transition time on
 // every condition, so the API server accepts them.
-func normalizeConditions(conditions []metav1.Condition) []metav1.Condition {
+func normalizeConditions(conditions []metav1.Condition, generation int64) []metav1.Condition {
 	now := metav1.NewTime(time.Now())
 	for i := range conditions {
 		conditions[i].LastTransitionTime = now
-		conditions[i].ObservedGeneration = 0
+		conditions[i].ObservedGeneration = generation
 	}
 	return conditions
 }

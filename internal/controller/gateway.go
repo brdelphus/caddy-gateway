@@ -322,12 +322,24 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	b, err := i.Config()
 	if err != nil {
 		log.Error(err, "Error generating Gateway config")
-		return ctrl.Result{}, err
+		// The listeners are still reported: a bad certificateRef is exactly the
+		// kind of misconfiguration the per-listener status has to surface.
+		setListenerStatus(metav1.Condition{
+			Status:  metav1.ConditionFalse,
+			Reason:  "ConfigError",
+			Message: "Failed to generate the Caddy config",
+		})
+		return r.handleReconcileErrorWithStatus(ctx, err, original, gw)
 	}
 
 	caddyEpSlice, err := r.getEndpointSlice(ctx, gw)
 	if err != nil {
-		return ctrl.Result{}, err
+		setListenerStatus(metav1.Condition{
+			Status:  metav1.ConditionFalse,
+			Reason:  "NoDataPlane",
+			Message: "No data plane is associated with this Gateway",
+		})
+		return r.handleReconcileErrorWithStatus(ctx, err, original, gw)
 	}
 	if len(caddyEpSlice.Endpoints) < 1 {
 		return ctrl.Result{}, errors.New("no endpoints available in endpoint slice associated with the gateway")
