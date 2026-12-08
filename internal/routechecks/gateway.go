@@ -142,7 +142,11 @@ func CheckGatewayMatchingHostnames(input Input, parentRef gatewayv1.ParentRefere
 		return false, nil
 	}
 
-	if len(computeHosts(gw, input.GetHostnames())) == 0 {
+	// Only the listeners this parentRef points at matter: a gateway can have
+	// several listeners with different hostnames, and a route that does not
+	// match the referenced one is not accepted just because it matches a
+	// sibling listener.
+	if len(computeHostsForParentRef(gw, parentRef, input.GetHostnames())) == 0 {
 		input.SetParentCondition(parentRef, metav1.Condition{
 			Type:    string(gatewayv1.RouteConditionAccepted),
 			Status:  metav1.ConditionFalse,
