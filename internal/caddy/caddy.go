@@ -52,6 +52,10 @@ type Input struct {
 	Grants             []gatewayv1beta1.ReferenceGrant
 	BackendTLSPolicies []gatewayv1alpha3.BackendTLSPolicy
 
+	// ListenerSets are the sets attached to this Gateway (see allowedListeners);
+	// their listeners are programmed alongside the Gateway's own.
+	ListenerSets []gatewayv1.ListenerSet
+
 	Services []corev1.Service
 
 	Client client.Client
@@ -107,6 +111,13 @@ func (i *Input) Config() ([]byte, error) {
 		Apps:  &Apps{},
 	}
 	for _, l := range i.Gateway.Spec.Listeners {
+		if err := i.handleListener(l); err != nil {
+			return nil, err
+		}
+	}
+	// Listeners contributed by attached ListenerSets are programmed exactly like
+	// the ones declared on the Gateway itself.
+	for _, l := range i.listenersOfListenerSets() {
 		if err := i.handleListener(l); err != nil {
 			return nil, err
 		}

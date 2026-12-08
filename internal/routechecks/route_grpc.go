@@ -118,6 +118,8 @@ func (g *GRPCRouteInput) GetGateway(parent gatewayv1.ParentReference) (*gatewayv
 		return nil, fmt.Errorf("gateway %q (%q) does not exist: %w", parent.Name, ns, err)
 	}
 
+	attachListenerSets(g.Ctx, g.Client, gw)
+
 	g.gateways[parent] = gw
 	return gw, nil
 }

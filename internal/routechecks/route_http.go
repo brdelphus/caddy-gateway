@@ -120,6 +120,8 @@ func (h *HTTPRouteInput) GetGateway(parent gatewayv1.ParentReference) (*gatewayv
 		return nil, fmt.Errorf("gateway %q (%q) does not exist: %w", parent.Name, ns, err)
 	}
 
+	attachListenerSets(h.Ctx, h.Client, gw)
+
 	h.gateways[parent] = gw
 	return gw, nil
 }
