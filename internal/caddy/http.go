@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 	gatewayv1alpha3 "sigs.k8s.io/gateway-api/apis/v1alpha3"
 	gatewayv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
@@ -518,7 +519,20 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 	for _, ref := range l.TLS.CertificateRefs {
 		pair, err := i.getCertKeyPEMPair(context.Background(), ref)
 		if err != nil {
-			// TODO: log error and continue?
+			// A certificateRef pointing at a Secret that does not exist yet
+			// (the ACME bootstrap case: the solver route is not programmed
+			// until the config is pushed, and the Secret only appears after
+			// the certificate is issued) used to abort the generation of the
+			// entire config. The Caddy instance kept serving the previous
+			// config, so no route was updated and nothing on the Gateway
+			// reported why. Skip only this certificate and keep the rest of
+			// the config programmable; the Secret watch re-reconciles as soon
+			// as it is created.
+			if apierrors.IsNotFound(err) {
+				logger.Error(err, "TLS certificate reference not resolved, skipping it",
+					"listener", l.Name, "namespace", i.Gateway.Namespace, "secret", ref.Name)
+				continue
+			}
 			return nil, err
 		}
 		// Ignore empty certificate pairs.
