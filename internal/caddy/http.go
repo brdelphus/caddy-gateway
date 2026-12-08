@@ -513,6 +513,14 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 		})
 	}
 
+	// Make sure the server actually terminates TLS. Caddy treats a server with
+	// no connection policy as plain HTTP, so an HTTPS listener without a
+	// hostname (which is what adds the SNI matcher above) used to serve
+	// cleartext on its port and fail every handshake.
+	if len(s.TLSConnPolicies) == 0 {
+		s.TLSConnPolicies = append(s.TLSConnPolicies, &caddytls.ConnectionPolicy{})
+	}
+
 	// Map the listener's TLS options onto a connection policy. The policy has
 	// no matchers on purpose: each listener gets its own Caddy server, so it
 	// applies to every handshake on this listener.

@@ -144,3 +144,32 @@ func TestGetHTTPServerAppliesTLSOptions(t *testing.T) {
 		t.Fatalf("expected the ALPN list, got:\n%s", config)
 	}
 }
+
+// TestGetHTTPServerEnablesTLSWithoutHostname covers an HTTPS listener with no
+// hostname: there is no SNI matcher to build, but the server still has to
+// terminate TLS instead of serving cleartext on its port.
+func TestGetHTTPServerEnablesTLSWithoutHostname(t *testing.T) {
+	i := prefixTestInput("", gatewayv1.HTTPRouteRule{
+		BackendRefs: []gatewayv1.HTTPBackendRef{{
+			BackendRef: gatewayv1.BackendRef{
+				BackendObjectReference: gatewayv1.BackendObjectReference{
+					Name: "app",
+					Port: prefixPtr(gatewayv1.PortNumber(8080)),
+				},
+			},
+		}},
+	})
+
+	listener := i.Gateway.Spec.Listeners[0]
+	listener.Protocol = gatewayv1.HTTPSProtocolType
+	listener.Port = 443
+	listener.TLS = &gatewayv1.ListenerTLSConfig{Mode: prefixPtr(gatewayv1.TLSModeTerminate)}
+
+	s, err := i.getHTTPServer(&caddyhttp.Server{}, listener)
+	if err != nil {
+		t.Fatalf("getHTTPServer: %v", err)
+	}
+	if len(s.TLSConnPolicies) == 0 {
+		t.Fatal("expected a connection policy so Caddy terminates TLS on the listener")
+	}
+}
