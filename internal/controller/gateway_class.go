@@ -120,11 +120,26 @@ func (r *GatewayClassReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		Message: "Gateway API CRD bundle version " + r.Info.BundleVersion + " is supported.",
 	})
 
-	supportedFeatures := []gatewayv1.SupportedFeature{
-		//
-		// Gateway Features
-		//
+	gwc.Status.SupportedFeatures = supportedFeatures()
 
+	// Save changes to the GatewayClass's status.
+	if err := r.Status().Update(ctx, gwc); err != nil {
+		log.Error(err, "Failed to update status")
+		return ctrl.Result{}, err
+	}
+
+	return ctrl.Result{}, nil
+}
+
+// supportedFeatures is the list of Gateway API features this controller
+// implements. The Gateway API spec requires the list to be sorted in ascending
+// alphabetical order, which is done here so the list cannot be served unsorted.
+//
+// Only add a feature once the behaviour is programmed *and* tested: advertising
+// a feature we do not implement makes conformance suites (and users) expect
+// traffic that never works.
+func supportedFeatures() []gatewayv1.SupportedFeature {
+	list := []gatewayv1.SupportedFeature{
 		{Name: gatewayv1.FeatureName(features.SupportGateway)},
 		// {Name: gatewayv1.FeatureName(features.SupportGatewayPort8080)},
 		// {Name: gatewayv1.FeatureName(features.SupportGatewayStaticAddresses)},
@@ -146,7 +161,7 @@ func (r *GatewayClassReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteSchemeRedirect)},
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRoutePathRedirect)},
 		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteHostRewrite)}, // TODO: enable once we support URLRewrite Hostname
-		// {Name: gatewayv1.FeatureName(features.SupportHTTPRoutePathRewrite)}, // TODO: enable once we support URLRewrite Path
+		{Name: gatewayv1.FeatureName(features.SupportHTTPRoutePathRewrite)},
 		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteRequestMirror)},
 		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteRequestMultipleMirrors)},
 		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteRequestPercentageMirror)},
@@ -174,18 +189,9 @@ func (r *GatewayClassReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		{Name: gatewayv1.FeatureName(features.SupportUDPRoute)}, // TODO: only add if UDPRoute CRDs are installed?
 	}
 
-	// The Gateway API spec requires that the supported features array be sorted
-	// in "ascending alphabetical order".
-	slices.SortFunc(supportedFeatures, func(x, y gatewayv1.SupportedFeature) int {
+	slices.SortFunc(list, func(x, y gatewayv1.SupportedFeature) int {
 		return cmp.Compare(x.Name, y.Name)
 	})
-	gwc.Status.SupportedFeatures = supportedFeatures
 
-	// Save changes to the GatewayClass's status.
-	if err := r.Status().Update(ctx, gwc); err != nil {
-		log.Error(err, "Failed to update status")
-		return ctrl.Result{}, err
-	}
-
-	return ctrl.Result{}, nil
+	return list
 }

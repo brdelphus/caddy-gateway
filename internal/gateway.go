@@ -97,7 +97,7 @@ func isReferenceAllowed(originatingNamespace, name string, namespace *gatewayv1.
 		}
 		for _, from := range g.Spec.From {
 			if (from.Group == gatewayv1.Group(fromGVK.Group) && from.Kind == gatewayv1.Kind(fromGVK.Kind)) &&
-				(string)(from.Namespace) == originatingNamespace {
+				string(from.Namespace) == originatingNamespace {
 				for _, to := range g.Spec.To {
 					if to.Group == gatewayv1.Group(toGVK.Group) && to.Kind == gatewayv1.Kind(toGVK.Kind) &&
 						(to.Name == nil || string(*to.Name) == name) {
