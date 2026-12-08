@@ -4,6 +4,8 @@
 package caddy
 
 import (
+	"fmt"
+	"regexp"
 	"strings"
 
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
@@ -52,12 +54,46 @@ func (i *Input) getPathMatcher(matcher *caddyhttp.Match, path *gatewayv1.HTTPPat
 
 // getHeaderMatcher .
 // ref; https://caddyserver.com/docs/json/apps/http/servers/routes/match/header/
+//
+// A header match used to be a `// TODO: implement`, which returned nil and left
+// the matcher empty: every rule guarded by a header match accepted *all*
+// traffic, so a Route that asked for `X-Rota: especial` stole the whole host.
+// Caddy matches different header keys with AND and the values of one key with
+// OR, which is exactly what the API means by a list of header matches (the API
+// forbids two entries for the same name, so there is no AND-on-the-same-key
+// case to build).
 func (i *Input) getHeaderMatcher(matcher *caddyhttp.Match, v []gatewayv1.HTTPHeaderMatch) error {
-	if v == nil {
+	if len(v) == 0 {
 		return nil
 	}
 
-	// TODO: implement
+	for _, m := range v {
+		name := strings.ToLower(string(m.Name))
+
+		matchType := gatewayv1.HeaderMatchExact
+		if m.Type != nil {
+			matchType = *m.Type
+		}
+
+		switch matchType {
+		case gatewayv1.HeaderMatchRegularExpression:
+			if _, err := regexp.Compile(string(m.Value)); err != nil {
+				return fmt.Errorf("invalid regular expression for header %q: %w", name, err)
+			}
+			if matcher.HeaderRE == nil {
+				matcher.HeaderRE = caddyhttp.MatchHeaderRE{}
+			}
+			matcher.HeaderRE[name] = &caddyhttp.MatchRegexp{Pattern: string(m.Value)}
+		case gatewayv1.HeaderMatchExact:
+			if matcher.Header == nil {
+				matcher.Header = caddyhttp.MatchHeader{}
+			}
+			matcher.Header[name] = append(matcher.Header[name], string(m.Value))
+		default:
+			return fmt.Errorf("unsupported header match type %q", matchType)
+		}
+	}
+
 	return nil
 }
 
