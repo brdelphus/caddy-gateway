@@ -38,6 +38,7 @@ func TestSupportedFeaturesIncludesImplementedBehaviour(t *testing.T) {
 		features.SupportHTTPRoutePathRewrite, // ReplaceFullPath + ReplacePrefixMatch
 		features.SupportHTTPRouteHostRewrite, // URLRewrite.Hostname -> upstream Host
 		features.SupportHTTPRouteParentRefPort,
+		features.SupportHTTPRouteNamedRouteRule,
 		features.SupportHTTPRoute303RedirectStatusCode,
 		features.SupportHTTPRoute307RedirectStatusCode,
 		features.SupportHTTPRoute308RedirectStatusCode,
