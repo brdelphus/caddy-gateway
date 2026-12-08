@@ -324,9 +324,15 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		log.Error(err, "Error generating Gateway config")
 		// The listeners are still reported: a bad certificateRef is exactly the
 		// kind of misconfiguration the per-listener status has to surface.
+		meta.SetStatusCondition(&gw.Status.Conditions, metav1.Condition{
+			Type:    string(gatewayv1.GatewayConditionProgrammed),
+			Status:  metav1.ConditionFalse,
+			Reason:  string(gatewayv1.GatewayReasonInvalid),
+			Message: "Failed to generate the Caddy config",
+		})
 		setListenerStatus(metav1.Condition{
 			Status:  metav1.ConditionFalse,
-			Reason:  "ConfigError",
+			Reason:  string(gatewayv1.GatewayReasonInvalid),
 			Message: "Failed to generate the Caddy config",
 		})
 		return r.handleReconcileErrorWithStatus(ctx, err, original, gw)
@@ -334,9 +340,15 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 
 	caddyEpSlice, err := r.getEndpointSlice(ctx, gw)
 	if err != nil {
+		meta.SetStatusCondition(&gw.Status.Conditions, metav1.Condition{
+			Type:    string(gatewayv1.GatewayConditionProgrammed),
+			Status:  metav1.ConditionFalse,
+			Reason:  string(gatewayv1.GatewayReasonNoResources),
+			Message: "No data plane is associated with this Gateway",
+		})
 		setListenerStatus(metav1.Condition{
 			Status:  metav1.ConditionFalse,
-			Reason:  "NoDataPlane",
+			Reason:  string(gatewayv1.GatewayReasonNoResources),
 			Message: "No data plane is associated with this Gateway",
 		})
 		return r.handleReconcileErrorWithStatus(ctx, err, original, gw)
