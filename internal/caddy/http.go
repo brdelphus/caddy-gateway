@@ -489,6 +489,14 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 		})
 	}
 
+	// gRPC routes ride on the HTTP app, programmed with a path derived from the
+	// method match and an h2c upstream.
+	grpcRoutes, err := i.getGRPCRoutes(l)
+	if err != nil {
+		return nil, err
+	}
+	routes = append(routes, grpcRoutes...)
+
 	s.Routes = append(s.Routes, routes...)
 
 	// TLS may be set at this point, but the mode will be Terminate.

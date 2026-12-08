@@ -168,7 +168,7 @@ func (r *GatewayClassReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		// Other Features
 		//
 
-		// {Name: gatewayv1.FeatureName(features.SupportGRPCRoute)},
+		{Name: gatewayv1.FeatureName(features.SupportGRPCRoute)},
 		{Name: gatewayv1.FeatureName(features.SupportReferenceGrant)},
 		{Name: gatewayv1.FeatureName(features.SupportTLSRoute)}, // TODO: only add if TLSRoute CRDs are installed?
 		{Name: gatewayv1.FeatureName(features.SupportUDPRoute)}, // TODO: only add if UDPRoute CRDs are installed?

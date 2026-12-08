@@ -102,6 +102,7 @@ func (r *GatewayReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(
 			&gatewayv1.GRPCRoute{},
 			r.enqueueRequestForOwningGRPCRoute(),
+			builder.WithPredicates(onlyStatusChanged()),
 		).
 		Watches(
 			&gatewayv1.HTTPRoute{},

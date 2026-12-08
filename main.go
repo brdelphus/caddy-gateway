@@ -180,15 +180,15 @@ func main() {
 		return
 	}
 
-	//if err = (&controller.GRPCRouteReconciler{
-	//	Client:   client,
-	//	Scheme:   scheme,
-	//	Recorder: recorder,
-	//}).SetupWithManager(mgr); err != nil {
-	//	setupLog.Error(err, "unable to create controller", "controller", "GRPCRoute")
-	//	os.Exit(1)
-	//	return
-	//}
+	if err = (&controller.GRPCRouteReconciler{
+		Client:   client,
+		Scheme:   scheme,
+		Recorder: recorder,
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "unable to create controller", "controller", "GRPCRoute")
+		os.Exit(1)
+		return
+	}
 
 	if err = (&controller.HTTPRouteReconciler{
 		Client:   client,
@@ -263,7 +263,7 @@ var (
 		gatewayv1.SchemeGroupVersion.WithKind("GatewayClass"),
 		gatewayv1.SchemeGroupVersion.WithKind("Gateway"),
 		gatewayv1.SchemeGroupVersion.WithKind("HTTPRoute"),
-		// gatewayv1.SchemeGroupVersion.WithKind("GRPCRoute"),
+		gatewayv1.SchemeGroupVersion.WithKind("GRPCRoute"),
 		gatewayv1beta1.SchemeGroupVersion.WithKind("ReferenceGrant"),
 	}
 
