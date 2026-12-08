@@ -125,6 +125,11 @@ func (r *TCPRouteReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 
 	route := original.DeepCopy()
 
+	// Status is rebuilt from a copy of the previous reconcile, so a parent the
+	// route no longer points at (renamed sectionName, removed parent) would
+	// keep its last conditions forever.
+	route.Status.Parents = routechecks.PruneStaleParents(route.Status.Parents, route.Spec.ParentRefs)
+
 	grants := &gatewayv1beta1.ReferenceGrantList{}
 	if err := r.Client.List(ctx, grants); err != nil {
 		return r.handleReconcileErrorWithStatus(ctx, fmt.Errorf("failed to retrieve reference grants: %w", err), original, route)
