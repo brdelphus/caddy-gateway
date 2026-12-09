@@ -1,4 +1,4 @@
-[![](https://img.shields.io/badge/license-AGPL_3.0-blue.svg)](https://opensource.org/licenses/AGPL_3.0)
+[![](https://img.shields.io/badge/license-AGPL_3.0-blue.svg)](https://opensource.org/license/agpl-v3)
 [![CodeQL](https://github.com/butlergroup/caddy-gateway/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/butlergroup/caddy-gateway/actions/workflows/github-code-scanning/codeql)
 [![Build & Release Gateway](https://github.com/butlergroup/caddy-gateway/actions/workflows/release.yaml/badge.svg)](https://github.com/butlergroup/caddy-gateway/actions/workflows/release.yaml)
 [![Tests/CI](https://github.com/butlergroup/caddy-gateway/actions/workflows/ci.yaml/badge.svg)](https://github.com/butlergroup/caddy-gateway/actions/workflows/ci.yaml)
@@ -22,7 +22,44 @@ utilizing [Caddy](https://caddyserver.com/) as the underlying web server.
 
 - Created to update dependencies and include the latest version of Caddy during builds
 - Several security scanners have been added to the repo to ensure any issues are found quickly
-- Will be maintained (depenencies/packages updated & CVEs addressed in a timely manner, etc.)
+- Will be maintained (dependencies/packages updated & CVEs addressed in a timely manner, etc.)
+
+### What this fork adds
+
+Besides the upstream controller, this fork programs and advertises the Gateway API features below.
+They are implemented on the fork's integration branches and reach `master` as the open pull requests
+are merged.
+
+**Routing**
+
+- `GRPCRoute`, including `h2c` on a cleartext listener
+- `TCPRoute`, `UDPRoute` and `TLSRoute` (`Terminate`, `Passthrough` and mixed listeners on one port)
+- `BackendTLSPolicy` and `ReferenceGrant`, including its enforcement for cross-namespace backends
+- `ListenerSet`, attached to a `Gateway` in the same or in a granted namespace
+
+**HTTPRoute filters and matching**
+
+- CORS, `RequestMirror`, per-`backendRef` request header modification
+- `URLRewrite.Hostname`, `ReplacePrefixMatch`, named rules
+- Redirects with `301`, `302`, `303`, `307` and `308`, keeping `requestRedirect.port`
+- Query parameter and method matches
+- Retries with `retry_match`, backend request timeouts and backend traffic weights
+
+**TLS**
+
+- Frontend client certificate validation (`Gateway.spec.tls.frontend`), both `AllowValidOnly` and
+  `AllowInsecureFallback`
+- Listener TLS options mapped onto the Caddy connection policy, one policy per listener
+- TLS terminated on listeners without a hostname
+
+**Gateway behaviour**
+
+- `Gateway.spec.addresses` is honoured and an empty address list is allowed
+- Per-listener status in `Gateway.status.listeners`; `Programmed=False` when Caddy cannot be
+  configured, and the listener status is still published in that case
+- Route hostnames are intersected with the listener hostname instead of overwriting it, listeners
+  sharing a port stay isolated, and stale parent references are dropped
+- The `GatewayClass` `supportedFeatures` status is refreshed when the build changes
 
 ## Sponsorship/Donation
 
@@ -65,25 +102,82 @@ for any Route resources and is where your requests will be processed.
 
 ## Gateway API Support
 
-Requires Gateway API v1.4.0 CRDs to be installed on your cluster (some experimental CRDs are supported but are optional)
+Requires Gateway API v1.5.1 CRDs to be installed on your cluster (some experimental CRDs are supported but are optional)
 
 ### Resource Support
 
-Support for missing resources is planned but not yet implemented.
+These are the Gateway API resources the controller reconciles and reports status on.
 
-- [x] [GatewayClass](https://gateway-api.sigs.k8s.io/api-types/gatewayclass/)
-- [x] [Gateway](https://gateway-api.sigs.k8s.io/api-types/gateway/)
-- [x] [ReferenceGrant](https://gateway-api.sigs.k8s.io/api-types/referencegrant/)
-- [ ] [BackendLBPolicy](https://gateway-api.sigs.k8s.io/geps/gep-1619/)
-- [x] [BackendTLSPolicy](https://gateway-api.sigs.k8s.io/api-types/backendtlspolicy/)
-- [x] [HTTPRoute](https://gateway-api.sigs.k8s.io/api-types/httproute/)
-- [ ] [GRPCRoute](https://gateway-api.sigs.k8s.io/api-types/grpcroute/)
-- [x] [TLSRoute](https://gateway-api.sigs.k8s.io/concepts/api-overview/#tlsroute)
-- [x] [TCPRoute](https://gateway-api.sigs.k8s.io/concepts/api-overview/#tcproute-and-udproute)
-- [x] [UDPRoute](https://gateway-api.sigs.k8s.io/concepts/api-overview/#tcproute-and-udproute)
+- [x] [GatewayClass](https://gateway-api.sigs.k8s.io/references/spec/#gatewayclass)
+- [x] [Gateway](https://gateway-api.sigs.k8s.io/references/spec/#gateway)
+- [x] [ReferenceGrant](https://gateway-api.sigs.k8s.io/references/spec/#referencegrant)
+- [x] [HTTPRoute](https://gateway-api.sigs.k8s.io/references/spec/#httproute)
+- [x] [GRPCRoute](https://gateway-api.sigs.k8s.io/references/spec/#grpcroute)
+- [x] [TLSRoute](https://gateway-api.sigs.k8s.io/references/spec/#tlsroute) _experimental CRD_
+- [x] [TCPRoute](https://gateway-api.sigs.k8s.io/references/spec/#tcproute) _experimental CRD_
+- [x] [UDPRoute](https://gateway-api.sigs.k8s.io/references/spec/#udproute) _experimental CRD_
+- [x] [BackendTLSPolicy](https://gateway-api.sigs.k8s.io/references/spec/#backendtlspolicy) _experimental CRD_
+- [x] [ListenerSet](https://gateway-api.sigs.k8s.io/references/spec/#listenerset) _experimental CRD_
+- [ ] [BackendLBPolicy](https://gateway-api.sigs.k8s.io/geps/gep-1619/) _experimental, not implemented_
+
+The experimental resources need the `experimental-install.yaml` CRDs; with the `standard-install.yaml`
+set the controller keeps running but the routes and policies simply do not exist in the cluster.
 
 The [Ingress](https://kubernetes.io/docs/concepts/services-networking/ingress/) resource is not
 supported and support is not planned, sorry.
+
+### Feature Support
+
+The controller reports every feature it programs in `GatewayClass.status.supportedFeatures`; that is
+the list conformance tooling reads. Names follow the
+[Gateway API feature list](https://gateway-api.sigs.k8s.io/docs/conformance/).
+
+**Gateway**
+
+- `Gateway`, `GatewayPort8080`, `GatewayStaticAddresses`, `GatewayAddressEmpty`,
+  `GatewayHTTPListenerIsolation`
+- `GatewayFrontendClientCertificateValidation`,
+  `GatewayFrontendClientCertificateValidationInsecureFallback`
+
+**HTTPRoute**
+
+- `HTTPRoute`, `HTTPRouteMethodMatching`, `HTTPRouteQueryParamMatching`,
+  `HTTPRouteNamedRouteRule`, `HTTPRouteParentRefPort`
+- `HTTPRouteHostRewrite`, `HTTPRoutePathRewrite`, `HTTPRoutePathRedirect`,
+  `HTTPRoutePortRedirect`, `HTTPRouteSchemeRedirect`, `HTTPRoute303RedirectStatusCode`,
+  `HTTPRoute307RedirectStatusCode`, `HTTPRoute308RedirectStatusCode`
+- `HTTPRouteResponseHeaderModification`, `HTTPRouteBackendRequestHeaderModification`,
+  `HTTPRouteCORS`, `HTTPRouteRequestMirror`
+- `HTTPRouteRetry`, `HTTPRouteRetryConnectionError`, `HTTPRouteBackendTimeout`
+- `HTTPRouteBackendProtocolH2C`, `HTTPRouteBackendProtocolWebSocket`
+
+**GRPCRoute** - `GRPCRoute`, `GRPCRouteNamedRouteRule`
+
+**TLSRoute** - `TLSRoute`, `TLSRouteModeTerminate`, `TLSRouteModeMixed`
+
+**TCPRoute** - `TCPRoute`
+
+**UDPRoute** - `UDPRoute`
+
+**BackendTLSPolicy** - `BackendTLSPolicy`
+
+**ListenerSet** - `ListenerSet`
+
+**ReferenceGrant** - `ReferenceGrant`
+
+#### Not advertised
+
+Advertised features are only listed once the behaviour is programmed and tested, so these stay off
+the list until they work:
+
+- `HTTPRouteRequestTimeout` - Caddy has no per-route total request deadline
+- `HTTPRouteRequestMultipleMirrors`, `HTTPRouteRequestPercentageMirror`
+- `HTTPRouteDestinationPortMatching`, `GatewayInfrastructurePropagation`
+- `Mesh`, `MeshClusterIPMatching`, `MeshConsumerRoute` - the controller is not a mesh
+
+A route that asks for something the controller cannot express is rejected with a status condition
+instead of being programmed partially, so unsupported features show up on the resource rather than
+as missing traffic.
 
 ## Installation
 
