@@ -33,7 +33,7 @@ image:
   # Empty means "use .Chart.AppVersion". Note that the public registry only
   # carries tags up to v0.2.12 plus `latest`; the versioned images used by the
   # upstream project live in a private ACR (containerbutler.azurecr.io).
-  tag: latest
+  tag: "v0.2.74"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -144,7 +144,7 @@ dataPlane:
     registry: ghcr.io
     repository: brdelphus/caddy-waf
     # Empty means "use .Chart.AppVersion".
-    tag: ""
+    tag: "v0.2.74"
     pullPolicy: IfNotPresent
   # The entrypoint is pinned here so the container does not depend on the
   # image carrying one.
