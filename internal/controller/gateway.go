@@ -97,7 +97,12 @@ func (r *GatewayReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(
 			&gatewayv1.GatewayClass{},
 			r.enqueueRequestForOwningGatewayClass(),
-			ctrlPredicate,
+			// The controller-wide predicate only understands *Gateway and
+			// returns false for any other kind, so using it here silently
+			// dropped every GatewayClass event: changing the GatewayClass —
+			// its spec.parametersRef in particular — never re-queued the
+			// Gateways that use it and only a controller restart applied it.
+			builder.WithPredicates(predicate.NewPredicateFuncs(objectMatchesControllerName())),
 		).
 		Watches(
 			&gatewayv1.GRPCRoute{},
