@@ -12,6 +12,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 	gatewayv1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
 	gatewayv1alpha3 "sigs.k8s.io/gateway-api/apis/v1alpha3"
@@ -23,6 +24,11 @@ import (
 	"github.com/butlergroup/caddy-gateway/internal/caddyv2/caddytls"
 	"github.com/butlergroup/caddy-gateway/internal/layer4"
 )
+
+// logger is used for diagnostics emitted while generating the Caddy config.
+// Generation failures are logged rather than returned when they only affect a
+// single listener, so the rest of the config still reaches the data plane.
+var logger = logf.Log.WithName("caddy")
 
 // Config represents the configuration for a Caddy server.
 type Config struct {
