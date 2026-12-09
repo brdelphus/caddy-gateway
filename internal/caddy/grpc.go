@@ -260,10 +260,19 @@ func (i *Input) getGRPCBackendHandlers(gr *gatewayv1.GRPCRoute, rule gatewayv1.G
 		transport = &reverseproxy.HTTPTransport{TLS: tls}
 	}
 
-	return append(handlers, &reverseproxy.Handler{
+	handler := &reverseproxy.Handler{
 		Transport: transport,
 		Upstreams: upstreams,
-	})
+	}
+	// Session persistence is a selection policy: the upstream is chosen once
+	// and the choice is pinned for the following requests of the same session.
+	if selectionPolicy := sessionSelectionPolicy(rule.SessionPersistence); selectionPolicy != nil {
+		handler.LoadBalancing = &reverseproxy.LoadBalancing{
+			SelectionPolicy: selectionPolicy,
+		}
+	}
+
+	return append(handlers, handler)
 }
 
 func (i *Input) findService(namespace, name string) (corev1.Service, bool) {

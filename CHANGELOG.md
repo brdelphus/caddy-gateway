@@ -3,6 +3,7 @@
 #### New Features
 
 - Implement `GRPCRoute`, including `h2c` on a cleartext listener carrying gRPC routes
+- Program `sessionPersistence` on GRPCRoute rules, cookie and header based
 - Program the CORS filter
 - Program the `RequestMirror` filter
 - Program per-`backendRef` request header modification
@@ -42,6 +43,7 @@
 - Keep one TLS connection policy per listener so its options apply
 - Terminate TLS on listeners that have no hostname
 - Reject routes that use filters the controller cannot program
+- Reject session persistence the controller cannot express instead of accepting it and dropping the affinity
 - Mark the Gateway not programmed when the config cannot be generated, publishing the listener status anyway
 - Drop parent status for parentRefs the route no longer has
 - Enforce ReferenceGrant for cross-namespace backends

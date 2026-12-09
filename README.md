@@ -31,7 +31,7 @@ ships a Helm chart that installs the controller together with a Caddy data plane
 
 **Routing**
 
-- `GRPCRoute`, including `h2c` on a cleartext listener
+- `GRPCRoute`, including `h2c` on a cleartext listener and `sessionPersistence` (cookie and header)
 - `TCPRoute`, `UDPRoute` and `TLSRoute` (`Terminate`, `Passthrough` and mixed listeners on one port)
 - `BackendTLSPolicy` and `ReferenceGrant`, including its enforcement for cross-namespace backends
 - `ListenerSet`, attached to a `Gateway` in the same or in a granted namespace
@@ -163,6 +163,12 @@ the list conformance tooling reads. Names follow the
 - `HTTPRouteBackendProtocolH2C`, `HTTPRouteBackendProtocolWebSocket`
 
 **GRPCRoute** - `GRPCRoute`, `GRPCRouteNamedRouteRule`
+
+`GRPCRouteRule.sessionPersistence` (cookie and header affinity) is programmed but not in the
+list above: the API has no published feature name for it yet. The cookie variant carries
+`absoluteTimeout` as the cookie's `max_age`; a header without `sessionName`, and an
+`absoluteTimeout` together with `type: Header`, are rejected as unsupported values instead of
+being accepted and ignored.
 
 **TLSRoute** - `TLSRoute`, `TLSRouteModeTerminate`, `TLSRouteModeMixed`
 
