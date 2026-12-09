@@ -1,0 +1,36 @@
+{{- if .Values.gateway.create }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: {{ .Values.gateway.name }}
+  namespace: {{ include "caddy-gateway.namespace" . }}
+  labels:
+    {{- include "caddy-gateway.dataPlaneLabels" . | nindent 4 }}
+spec:
+  gatewayClassName: {{ .Values.gateway.className }}
+  {{- with .Values.gateway.addresses }}
+  addresses:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  listeners:
+    {{- range .Values.gateway.listeners }}
+    - name: {{ .name }}
+      port: {{ .port }}
+      protocol: {{ .protocol }}
+      {{- with .hostname }}
+      hostname: {{ . }}
+      {{- end }}
+      allowedRoutes:
+        namespaces:
+          from: {{ default "Same" $.Values.gateway.allowedRoutesNamespaces }}
+      {{- with .tls }}
+      tls:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- end }}
+  {{- if .Values.gateway.tls.frontend }}
+  tls:
+    frontend:
+      {{- toYaml .Values.gateway.tls.frontend | nindent 6 }}
+  {{- end }}
+{{- end }}

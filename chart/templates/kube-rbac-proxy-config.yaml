@@ -1,0 +1,19 @@
+{{- if and .Values.dataPlane.enabled .Values.dataPlane.admin.rbacProxy.enabled .Values.dataPlane.admin.rbacProxy.authorization.create }}
+{{- $attrs := .Values.dataPlane.admin.rbacProxy.authorization.resourceAttributes }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ printf "%s-kube-rbac-proxy" (include "caddy-gateway.dataPlaneName" .) }}
+  namespace: {{ include "caddy-gateway.namespace" . }}
+  labels:
+    {{- include "caddy-gateway.dataPlaneLabels" . | nindent 4 }}
+data:
+  config.yaml: |
+    authorization:
+      resourceAttributes:
+        namespace: {{ default (include "caddy-gateway.namespace" .) $attrs.namespace }}
+        apiVersion: {{ default "v1" $attrs.apiVersion }}
+        resource: {{ default "caddy" $attrs.resource }}
+        subresource: {{ default "config" $attrs.subresource }}
+        name: {{ default (include "caddy-gateway.dataPlaneName" .) $attrs.name }}
+{{- end }}

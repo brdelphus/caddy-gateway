@@ -1,0 +1,200 @@
+{{- if .Values.dataPlane.enabled }}
+{{- $proxy := .Values.dataPlane.admin.rbacProxy }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "caddy-gateway.dataPlaneName" . }}
+  namespace: {{ include "caddy-gateway.namespace" . }}
+  labels:
+    {{- include "caddy-gateway.owningGatewayLabels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.dataPlane.replicaCount }}
+  {{- with .Values.dataPlane.strategy }}
+  strategy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "caddy-gateway.dataPlaneSelectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "caddy-gateway.dataPlaneSelectorLabels" . | nindent 8 }}
+      annotations:
+        kubectl.kubernetes.io/default-container: caddy
+        {{- with .Values.dataPlane.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      enableServiceLinks: false
+      {{- with .Values.dataPlane.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.dataPlane.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.dataPlane.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.dataPlane.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        {{- if $proxy.enabled }}
+        - name: kube-rbac-proxy
+          image: {{ $proxy.image }}
+          args:
+            - --secure-listen-address=:{{ $proxy.port }}
+            - --upstream=http://[::1]:{{ .Values.dataPlane.admin.port }}/
+            {{- if $proxy.tlsSecret }}
+            - --tls-cert-file=/var/run/secrets/tls/tls.crt
+            - --tls-private-key-file=/var/run/secrets/tls/tls.key
+            - --client-ca-file=/var/run/secrets/tls/ca.crt
+            {{- end }}
+            {{- if $proxy.authorization.create }}
+            - --config-file=/etc/kube-rbac-proxy/config.yaml
+            {{- end }}
+            - --tls-reload-interval=1h
+          ports:
+            - name: admin
+              containerPort: {{ $proxy.port }}
+              protocol: TCP
+          resources:
+            limits:
+              cpu: 200m
+              memory: 128Mi
+            requests:
+              cpu: 50m
+              memory: 64Mi
+          volumeMounts:
+            {{- if or $proxy.tlsSecret $proxy.certManager.enabled }}
+            - name: tls
+              readOnly: true
+              mountPath: /var/run/secrets/tls
+            {{- end }}
+            {{- if $proxy.authorization.create }}
+            - name: kube-rbac-proxy
+              readOnly: true
+              mountPath: /etc/kube-rbac-proxy
+            {{- end }}
+          securityContext:
+            capabilities:
+              drop:
+                - ALL
+            privileged: false
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+        {{- end }}
+        - name: caddy
+          image: {{ include "caddy-gateway.dataPlaneImage" . }}
+          imagePullPolicy: {{ .Values.dataPlane.image.pullPolicy }}
+          {{- with .Values.dataPlane.command }}
+          command:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.dataPlane.args }}
+          args:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            {{- range .Values.gateway.listeners }}
+            - name: {{ .name }}
+              containerPort: {{ .port }}
+              {{- if eq (upper .protocol) "UDP" }}
+              protocol: UDP
+              {{- else }}
+              protocol: TCP
+              {{- end }}
+              {{- if $.Values.dataPlane.hostPorts.enabled }}
+              hostPort: {{ .port }}
+              {{- end }}
+            {{- end }}
+            - name: caddy-admin
+              containerPort: {{ .Values.dataPlane.admin.port }}
+              protocol: TCP
+          env:
+            - name: CADDY_ADMIN
+              value: ":{{ .Values.dataPlane.admin.port }}"
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            {{- if .Values.dataPlane.resources.limits }}
+            - name: GOMEMLIMIT
+              valueFrom:
+                resourceFieldRef:
+                  containerName: caddy
+                  resource: limits.memory
+            {{- end }}
+            {{- with .Values.dataPlane.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.dataPlane.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+            {{- with .Values.dataPlane.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          readinessProbe:
+            tcpSocket:
+              port: {{ .Values.dataPlane.admin.port }}
+            initialDelaySeconds: 2
+          livenessProbe:
+            tcpSocket:
+              port: {{ .Values.dataPlane.admin.port }}
+          securityContext:
+            {{- toYaml .Values.dataPlane.securityContext | nindent 12 }}
+      volumes:
+        - name: config
+          emptyDir: {}
+        - name: data
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        {{- if $proxy.enabled }}
+        {{- if $proxy.certManager.enabled }}
+        - name: tls
+          csi:
+            driver: csi.cert-manager.io
+            readOnly: true
+            volumeAttributes:
+              csi.cert-manager.io/issuer-kind: {{ $proxy.certManager.issuerKind }}
+              csi.cert-manager.io/issuer-name: {{ $proxy.certManager.issuerName }}
+              csi.cert-manager.io/duration: {{ $proxy.certManager.duration }}
+              csi.cert-manager.io/dns-names: ${POD_NAME},${POD_NAME}.${POD_NAMESPACE},{{ include "caddy-gateway.dataPlaneName" . }}.${POD_NAMESPACE}.svc
+              csi.cert-manager.io/key-usages: server auth
+        {{- else if $proxy.tlsSecret }}
+        - name: tls
+          secret:
+            secretName: {{ $proxy.tlsSecret }}
+        {{- end }}
+        {{- if $proxy.authorization.create }}
+        - name: kube-rbac-proxy
+          configMap:
+            name: {{ printf "%s-kube-rbac-proxy" (include "caddy-gateway.dataPlaneName" .) }}
+        {{- end }}
+        {{- end }}
+        {{- with .Values.dataPlane.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+{{- end }}

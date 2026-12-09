@@ -1,171 +1,311 @@
 # Default values for caddy-gateway.
-# This is a YAML-formatted file.
-# Declare variables to be passed into your templates.
+#
+# The chart installs:
+#   * the Gateway API controller (a Deployment that translates Gateway API
+#     objects into a Caddy configuration through its admin API),
+#   * the data plane Deployment/Service that actually terminates traffic, and
+#   * optionally a Gateway that already exercises every supported feature.
+#
+# A data plane still has to run in every namespace that hosts Gateways; the
+# controller programs the Deployment and the Service it finds there.
 
-# This will set the replicaset count more information can be found here: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/
 replicaCount: 1
 
-# This sets the container image more information can be found here: https://kubernetes.io/docs/concepts/containers/images/
+controller:
+  # Install the controller itself (Deployment, ServiceAccount, RBAC, metrics
+  # Service). Set to false to install only the data plane and the Gateway — for
+  # example when a controller already runs in the cluster and a new namespace
+  # just needs its own data plane.
+  enabled: true
+
 image:
-  registry: docker.io
+  registry: ghcr.io
   repository: butlergroup/caddy-gateway
+  # Empty means "use .Chart.AppVersion". Note that the public registry only
+  # carries tags up to v0.2.12 plus `latest`; the versioned images used by the
+  # upstream project live in a private ACR (containerbutler.azurecr.io).
+  tag: latest
   pullPolicy: IfNotPresent
-  tag: "v0.2.74"
 
-cnab:
-  enabled: false
-
-global:
-  azure:
-    images:
-      caddy-gateway:
-        tag: "v0.2.74"
-        image: caddy-gateway
-        registry: containerbutler.azurecr.io
-
-# This is for the secrets for pulling an image from a private repository more information can be found here: https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/
 imagePullSecrets: []
-# This is to override the chart name.
+
 nameOverride: ""
 fullnameOverride: ""
 
-# This section builds out the service account more information can be found here: https://kubernetes.io/docs/concepts/security/service-accounts/
-serviceAccount:
-  # Specifies whether a service account should be created.
+namespace:
+  # Create the namespace that holds the controller.
   create: true
-  # Automatically mount a ServiceAccount's API credentials?
-  automount: true
-  # Annotations to add to the service account.
-  annotations: {}
-  # The name of the service account to use.
-  # If not set and create is true, a name is generated using the fullname template.
-  name: ""
+  # Defaults to the release namespace when empty.
+  name: caddy-system
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/audit-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: latest
 
-# This is for setting Kubernetes Annotations to a Pod.
-# For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
+serviceAccount:
+  create: true
+  name: caddy-gateway
+  annotations: {}
+
+rbac:
+  create: true
+
+gatewayClass:
+  create: true
+  name: caddy
+  controllerName: caddyserver.com/gateway-controller
+
+leaderElection:
+  enabled: true
+  # Lease used for controller-runtime leader election. Keep this in sync with
+  # the resourceNames entry in the Role when changing it.
+  leaseName: 657d83d7.caddyserver.com
+
+# Client certificate mounted at /var/run/secrets/tls and used to talk to the
+# Caddy Admin API. Requires cert-manager and the cert-manager CSI driver.
+certManager:
+  enabled: true
+  issuerName: caddy
+  issuerKind: Issuer
+  duration: 72h
+
+metrics:
+  enabled: true
+  port: 8080
+
 podAnnotations: {}
-# This is for setting Kubernetes Labels to a Pod.
-# For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
-podLabels: {}
 
-podSecurityContext: {}
-# fsGroup: 2000
+podSecurityContext:
+  runAsUser: 1000
+  runAsGroup: 100
+  fsGroup: 100
 
-securityContext: {}
-# capabilities:
-#   drop:
-#   - ALL
-# readOnlyRootFilesystem: true
-# runAsNonRoot: true
-# runAsUser: 1000
+resources:
+  limits:
+    cpu: "0.5"
+    memory: 2Gi
+  requests:
+    cpu: "0.25"
+    memory: 1Gi
 
-# This is for setting up a service more information can be found here: https://kubernetes.io/docs/concepts/services-networking/service/
-service:
-  # This sets the service type more information can be found here: https://kubernetes.io/docs/concepts/services-networking/service/#publishing-services-service-types
-  type: ClusterIP
-  # This sets the ports more information can be found here: https://kubernetes.io/docs/concepts/services-networking/service/#field-spec-ports
-  port: 80
-
-# This block is for setting up the ingress for more information can be found here: https://kubernetes.io/docs/concepts/services-networking/ingress/
-ingress:
-  enabled: false
-  className: ""
-  annotations: {}
-  # kubernetes.io/ingress.class: nginx
-  # kubernetes.io/tls-acme: "true"
-  hosts:
-    - host: chart-example.local
-      paths:
-        - path: /
-          pathType: ImplementationSpecific
-  tls: []
-  # - secretName: chart-example-tls
-  #   hosts:
-  #     - chart-example.local
-
-# -- Expose the service via gateway-api HTTPRoute
-# Requires Gateway API resources and suitable controller installed within the cluster
-# (see: https://gateway-api.sigs.k8s.io/guides/)
-httpRoute:
-  # HTTPRoute enabled.
-  enabled: false
-  # HTTPRoute annotations.
-  annotations: {}
-  # Which Gateways this Route is attached to.
-  parentRefs:
-    - name: gateway
-      sectionName: http
-      # namespace: default
-  # Hostnames matching HTTP header.
-  hostnames:
-    - chart-example.local
-  # List of rules and filters applied.
-  rules:
-    - matches:
-        - path:
-            type: PathPrefix
-            value: /headers
-            #   filters:
-            #   - type: RequestHeaderModifier
-            #     requestHeaderModifier:
-            #       set:
-            #       - name: My-Overwrite-Header
-            #         value: this-is-the-only-value
-            #       remove:
-            #       - User-Agent
-            # - matches:
-            #   - path:
-            #       type: PathPrefix
-            #       value: /echo
-            #     headers:
-            #     - name: version
-            #       value: v2
-
-resources: {}
-# We usually recommend not to specify default resources and to leave this as a conscious
-# choice for the user. This also increases chances charts run on environments with little
-# resources, such as Minikube. If you do want to specify resources, uncomment the following
-# lines, adjust them as necessary, and remove the curly braces after 'resources:'.
-# limits:
-#   cpu: 100m
-#   memory: 128Mi
-# requests:
-#   cpu: 100m
-#   memory: 128Mi
-
-# This is to setup the liveness and readiness probes more information can be found here: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
-livenessProbe:
-  httpGet:
-    path: /
-    port: http
-readinessProbe:
-  httpGet:
-    path: /
-    port: http
-
-# This section is for setting up autoscaling more information can be found here: https://kubernetes.io/docs/concepts/workloads/autoscaling/
-autoscaling:
-  enabled: false
-  minReplicas: 1
-  maxReplicas: 100
-  targetCPUUtilizationPercentage: 80
-  # targetMemoryUtilizationPercentage: 80
-
-# Additional volumes on the output Deployment definition.
-volumes: []
-# - name: foo
-#   secret:
-#     secretName: mysecret
-#     optional: false
-
-# Additional volumeMounts on the output Deployment definition.
-volumeMounts: []
-# - name: foo
-#   mountPath: "/etc/foo"
-#   readOnly: true
+topologySpreadConstraints:
+  enabled: true
 
 nodeSelector: {}
 
-tolerations: []
+tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    effect: NoSchedule
+  - key: CriticalAddonsOnly
+    operator: Exists
 
-affinity: {}
+affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/arch
+              operator: In
+              values:
+                - amd64
+                - arm64
+            - key: kubernetes.io/os
+              operator: In
+              values:
+                - linux
+
+extraVolumes: []
+extraVolumeMounts: []
+
+# ---------------------------------------------------------------------------
+# Data plane: the pods that terminate traffic.
+# ---------------------------------------------------------------------------
+dataPlane:
+  enabled: true
+  # The controller programs the Deployment and the Service it finds in the
+  # Gateway namespace, so the name is part of the contract.
+  name: caddy
+  image:
+    # A stock caddy image speaks HTTP only. TCP/UDP listeners need caddy-l4,
+    # the WAF filter needs coraza and the RequestMirror filter needs
+    # caddy-request-mirror: build with xcaddy and drop the result here.
+    registry: ghcr.io
+    repository: brdelphus/caddy-waf
+    # Empty means "use .Chart.AppVersion".
+    tag: ""
+    pullPolicy: IfNotPresent
+  # The entrypoint is pinned here so the container does not depend on the
+  # image carrying one.
+  command:
+    - /usr/bin/caddy
+  args:
+    - run
+  replicaCount: 1
+  # The data plane binds hostPort 80/443, so a second pod cannot be scheduled
+  # next to the old one: replace instead of surging.
+  strategy:
+    type: Recreate
+  hostPorts:
+    # Bind the listener ports on the node itself. Needed when an external load
+    # balancer talks to the nodes; drop it when the Service is a real
+    # LoadBalancer or hostNetwork is used.
+    enabled: false
+  admin:
+    port: 2019
+    # The admin API has no authentication of its own: kube-rbac-proxy puts a
+    # SubjectAccessReview in front of it. The controller reads the EndpointSlice
+    # of the Service and talks to port 2021 of the pod, so the port does not
+    # need to be exposed by the Service.
+    rbacProxy:
+      enabled: true
+      image: quay.io/brancz/kube-rbac-proxy:v0.17.1
+      port: 2021
+      # Serving certificate for the proxy. With certManager.enabled the chart
+      # mounts a csi.cert-manager.io volume (server auth); otherwise point
+      # tlsSecret at a Secret holding tls.crt, tls.key and ca.crt.
+      certManager:
+        enabled: true
+        issuerName: caddy
+        issuerKind: Issuer
+        duration: 72h
+      tlsSecret: ""
+      # Authorization rules enforced before a request reaches the admin API.
+      # The controller needs `create` on the virtual caddy/config resource,
+      # which the Role of this chart grants in its namespace.
+      authorization:
+        create: true
+        resourceAttributes:
+          resource: caddy
+          subresource: config
+          apiVersion: v1
+          # Empty means "{ release namespace }/{ dataPlane name }".
+          namespace: ""
+          name: ""
+  resources:
+    limits:
+      cpu: "2"
+      memory: 2Gi
+    requests:
+      cpu: 200m
+      memory: 512Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+  # Pod-level context. The default seccomp profile keeps the pod out of the
+  # "unconfined" bucket; add runAsNonRoot here (and in securityContext) together
+  # with a non-root image to satisfy a "restricted" PodSecurity namespace.
+  podSecurityContext:
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    capabilities:
+      drop:
+        - ALL
+    privileged: false
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+  extraEnv: []
+  extraVolumes: []
+  extraVolumeMounts: []
+
+# ---------------------------------------------------------------------------
+# Service in front of the data plane. Its ports follow the Gateway listeners
+# unless service.ports is set explicitly.
+# ---------------------------------------------------------------------------
+service:
+  enabled: true
+  type: LoadBalancer
+  externalTrafficPolicy: Local
+  ipFamilyPolicy: PreferDualStack
+  loadBalancerIP: ""
+  annotations: {}
+  # Ports the controller does not manage (admin, metrics).
+  extraPorts: []
+  # Overrides the ports derived from gateway.listeners.
+  ports: []
+
+# ---------------------------------------------------------------------------
+# Gateway. The listeners below cover every protocol the controller programs.
+# ---------------------------------------------------------------------------
+gateway:
+  create: false
+  name: caddy
+  className: caddy
+  # Leave empty so the controller reports whatever the Service received. Set it
+  # to pin an address; an address the Service does not serve makes the Gateway
+  # report AddressNotAssigned.
+  addresses: []
+  listeners:
+    - name: http
+      port: 80
+      protocol: HTTP
+    - name: https
+      port: 443
+      protocol: HTTPS
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - group: ""
+            kind: Secret
+            name: caddy-tls
+    - name: tls-passthrough
+      port: 8443
+      protocol: TLS
+      hostname: passthrough.example.com
+      tls:
+        mode: Passthrough
+    - name: tls-terminate
+      port: 8444
+      protocol: TLS
+      hostname: terminate.example.com
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - group: ""
+            kind: Secret
+            name: caddy-tls
+    - name: tcp
+      port: 9000
+      protocol: TCP
+    - name: udp
+      port: 5353
+      protocol: UDP
+  tls:
+    frontend:
+      # Client certificates for every HTTPS listener (mutual TLS).
+      default: {}
+      # Per-port overrides. AllowValidOnly demands a certificate that chains to
+      # caCertificateRefs; AllowInsecureFallback asks for one but accepts
+      # clients without it.
+      perPort: []
+      # - port: 9443
+      #   tls:
+      #     validation:
+      #       mode: AllowValidOnly
+      #       caCertificateRefs:
+      #         - group: ""
+      #           kind: ConfigMap
+      #           name: client-ca
+
+# Extra ListenerSets attached to the Gateway (delegating part of its listeners).
+listenerSets: []
+# - name: edge
+#   hostname: edge.example.com
+#   parentRef: caddy
+#   listeners:
+#     - name: extra-http
+#       port: 8099
+#       protocol: HTTP
+
+# ReferenceGrants letting routes from other namespaces use Services/Secrets.
+referenceGrants: []
+# - name: allow-demo
+#   from: [demo]
+#   to:
+#     - group: ""
+#       kind: Service
+#       name: whoami
