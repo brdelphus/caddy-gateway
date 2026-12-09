@@ -1,4 +1,4 @@
-[![](https://img.shields.io/badge/license-AGPL_3.0-blue.svg)](https://opensource.org/licenses/AGPL_3.0)
+[![](https://img.shields.io/badge/license-AGPL_3.0-blue.svg)](https://opensource.org/license/agpl-v3)
 [![CodeQL](https://github.com/butlergroup/caddy-gateway/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/butlergroup/caddy-gateway/actions/workflows/github-code-scanning/codeql)
 [![Build & Release Gateway](https://github.com/butlergroup/caddy-gateway/actions/workflows/release.yaml/badge.svg)](https://github.com/butlergroup/caddy-gateway/actions/workflows/release.yaml)
 [![Tests/CI](https://github.com/butlergroup/caddy-gateway/actions/workflows/ci.yaml/badge.svg)](https://github.com/butlergroup/caddy-gateway/actions/workflows/ci.yaml)
@@ -119,16 +119,20 @@ Requires Gateway API v1.5.1 CRDs to be installed on your cluster (some experimen
 
 Support for missing resources is planned but not yet implemented.
 
-- [x] [GatewayClass](https://gateway-api.sigs.k8s.io/api-types/gatewayclass/)
-- [x] [Gateway](https://gateway-api.sigs.k8s.io/api-types/gateway/)
-- [x] [ReferenceGrant](https://gateway-api.sigs.k8s.io/api-types/referencegrant/)
-- [ ] [BackendLBPolicy](https://gateway-api.sigs.k8s.io/geps/gep-1619/)
-- [x] [BackendTLSPolicy](https://gateway-api.sigs.k8s.io/api-types/backendtlspolicy/)
-- [x] [HTTPRoute](https://gateway-api.sigs.k8s.io/api-types/httproute/)
-- [x] [GRPCRoute](https://gateway-api.sigs.k8s.io/api-types/grpcroute/)
-- [x] [TLSRoute](https://gateway-api.sigs.k8s.io/concepts/api-overview/#tlsroute)
-- [x] [TCPRoute](https://gateway-api.sigs.k8s.io/concepts/api-overview/#tcproute-and-udproute)
-- [x] [UDPRoute](https://gateway-api.sigs.k8s.io/concepts/api-overview/#tcproute-and-udproute)
+- [x] [GatewayClass](https://gateway-api.sigs.k8s.io/references/spec/#gatewayclass)
+- [x] [Gateway](https://gateway-api.sigs.k8s.io/references/spec/#gateway)
+- [x] [ReferenceGrant](https://gateway-api.sigs.k8s.io/references/spec/#referencegrant)
+- [x] [HTTPRoute](https://gateway-api.sigs.k8s.io/references/spec/#httproute)
+- [x] [GRPCRoute](https://gateway-api.sigs.k8s.io/references/spec/#grpcroute)
+- [x] [TLSRoute](https://gateway-api.sigs.k8s.io/references/spec/#tlsroute) _experimental CRD_
+- [x] [TCPRoute](https://gateway-api.sigs.k8s.io/references/spec/#tcproute) _experimental CRD_
+- [x] [UDPRoute](https://gateway-api.sigs.k8s.io/references/spec/#udproute) _experimental CRD_
+- [x] [BackendTLSPolicy](https://gateway-api.sigs.k8s.io/references/spec/#backendtlspolicy) _experimental CRD_
+- [x] [ListenerSet](https://gateway-api.sigs.k8s.io/references/spec/#listenerset) _experimental CRD_
+- [ ] [BackendLBPolicy](https://gateway-api.sigs.k8s.io/geps/gep-1619/) _experimental, not implemented_
+
+The experimental resources need the `experimental-install.yaml` CRDs; with the `standard-install.yaml`
+set the controller keeps running but the routes and policies simply do not exist in the cluster.
 
 The [Ingress](https://kubernetes.io/docs/concepts/services-networking/ingress/) resource is not
 supported and support is not planned, sorry.
