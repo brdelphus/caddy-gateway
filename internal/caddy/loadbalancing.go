@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	caddy "github.com/butlergroup/caddy-gateway/internal/caddyv2"
 	"github.com/butlergroup/caddy-gateway/internal/caddyv2/caddyhttp/headers"
 	"github.com/butlergroup/caddy-gateway/internal/caddyv2/caddyhttp/reverseproxy"
 )
@@ -94,4 +95,30 @@ type weightedRoundRobinPolicy struct {
 	// reverse_proxy upstream has no weight field of its own, so the weights
 	// live on the selection policy.
 	Weights []int `json:"weights"`
+}
+
+// cookieHashSelection is Caddy's `http.reverse_proxy.selection_policies.cookie`
+// module, hand-encoded for the same reason as the policy above: an upstream is
+// picked at random (the fallback) and the choice is pinned in a cookie that the
+// client sends back, which is what the API calls cookie based session
+// persistence.
+type cookieHashSelection struct {
+	Policy string `json:"policy"`
+
+	// Name of the cookie; Caddy defaults it to `lb` when empty.
+	Name string `json:"name,omitempty"`
+
+	// MaxAge is how long the cookie lasts. It carries
+	// SessionPersistence.absoluteTimeout.
+	MaxAge caddy.Duration `json:"max_age,omitempty"`
+}
+
+// headerHashSelection is Caddy's `http.reverse_proxy.selection_policies.header`
+// module: the upstream is chosen by hashing a header the client already sends,
+// so there is no cookie and nothing for the gateway to expire.
+type headerHashSelection struct {
+	Policy string `json:"policy"`
+
+	// Field is the header whose value is hashed.
+	Field string `json:"field,omitempty"`
 }

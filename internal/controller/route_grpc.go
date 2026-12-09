@@ -191,6 +191,7 @@ func (r *GRPCRouteReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 		routechecks.CheckAgainstCrossNamespaceBackendReferences,
 		routechecks.CheckBackend,
 		routechecks.CheckBackendIsExistingService,
+		routechecks.CheckSupportedSessionPersistence,
 	} {
 		continueCheck, err := fn(i)
 		if err != nil {

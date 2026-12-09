@@ -146,3 +146,8 @@ func (t *GRPCRouteRule) GetBackendRefs() []gatewayv1.BackendRef {
 	}
 	return refs
 }
+
+// GetSessionPersistence implements SessionPersistenceRule.
+func (t *GRPCRouteRule) GetSessionPersistence() *gatewayv1.SessionPersistence {
+	return t.Rule.SessionPersistence
+}
