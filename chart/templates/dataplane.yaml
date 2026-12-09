@@ -26,6 +26,7 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
     spec:
+      serviceAccountName: {{ include "caddy-gateway.dataPlaneServiceAccountName" . }}
       enableServiceLinks: false
       {{- with .Values.dataPlane.podSecurityContext }}
       securityContext:
@@ -54,7 +55,7 @@ spec:
           args:
             - --secure-listen-address=:{{ $proxy.port }}
             - --upstream=http://[::1]:{{ .Values.dataPlane.admin.port }}/
-            {{- if $proxy.tlsSecret }}
+            {{- if or $proxy.tlsSecret $proxy.certManager.enabled }}
             - --tls-cert-file=/var/run/secrets/tls/tls.crt
             - --tls-private-key-file=/var/run/secrets/tls/tls.key
             - --client-ca-file=/var/run/secrets/tls/ca.crt

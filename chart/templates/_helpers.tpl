@@ -113,3 +113,11 @@ the listener name so the controller can map it back.
 {{- join "\n" $ports -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+ServiceAccount used by the data plane pods. Falls back to the data plane name.
+*/}}
+{{- define "caddy-gateway.dataPlaneServiceAccountName" -}}
+{{- $sa := .Values.dataPlane.serviceAccount | default dict -}}
+{{- default (include "caddy-gateway.dataPlaneName" .) $sa.name -}}
+{{- end }}

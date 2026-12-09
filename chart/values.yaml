@@ -17,6 +17,15 @@ controller:
   # example when a controller already runs in the cluster and a new namespace
   # just needs its own data plane.
   enabled: true
+  # When this namespace is programmed by a controller running elsewhere
+  # (controller.enabled=false), grant that controller's ServiceAccount the
+  # `create` verb on the virtual caddy/config resource. kube-rbac-proxy turns the
+  # admin API request into a SubjectAccessReview in this namespace, so without
+  # this binding the controller gets 403 Forbidden.
+  dataPlaneAccess:
+    serviceAccount:
+      name: ""
+      namespace: ""
 
 image:
   registry: ghcr.io
@@ -148,6 +157,12 @@ dataPlane:
   # next to the old one: replace instead of surging.
   strategy:
     type: Recreate
+  # The admin API is protected by kube-rbac-proxy, which needs to create
+  # SubjectAccessReviews on behalf of the controller, so the data plane gets its
+  # own ServiceAccount bound to system:auth-delegator.
+  serviceAccount:
+    create: true
+    name: 
   hostPorts:
     # Bind the listener ports on the node itself. Needed when an external load
     # balancer talks to the nodes; drop it when the Service is a real
@@ -199,8 +214,15 @@ dataPlane:
   # "unconfined" bucket; add runAsNonRoot here (and in securityContext) together
   # with a non-root image to satisfy a "restricted" PodSecurity namespace.
   podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 100
+    fsGroup: 100
     seccompProfile:
       type: RuntimeDefault
+    sysctls:
+      - name: net.ipv4.ip_unprivileged_port_start
+        value: "0"
   securityContext:
     capabilities:
       drop:
