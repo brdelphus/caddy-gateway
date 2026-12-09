@@ -114,7 +114,16 @@ the listener name so the controller can map it back.
 {{- $key := printf "%d/%s" (int .port) $protocol -}}
 {{- if not (hasKey $seen $key) -}}
 {{- $_ := set $seen $key .name -}}
-{{- $ports = append $ports (printf "- name: %s\n  port: %d\n  targetPort: %d\n  protocol: %s\n  appProtocol: %s" .name (int .port) (int .port) $protocol $appProtocol) -}}
+{{- $lname := .name -}}
+{{- $nodePort := "" -}}
+{{- if eq (include "caddy-gateway.serviceType" $) "NodePort" -}}
+{{- with $.Values.service.nodePorts -}}
+{{- if hasKey . $lname -}}
+{{- $nodePort = printf "\n  nodePort: %d" (int (get . $lname)) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- $ports = append $ports (printf "- name: %s\n  port: %d\n  targetPort: %d\n  protocol: %s\n  appProtocol: %s%s" $lname (int .port) (int .port) $protocol $appProtocol $nodePort) -}}
 {{- end -}}
 {{- end -}}
 {{- join "\n" $ports -}}
@@ -125,6 +134,31 @@ the listener name so the controller can map it back.
 Container ports for the Caddy container: one entry per listener, deduplicated on
 port/protocol because two listeners can share a port (TLSRouteModeMixed).
 */}}
+{{/*
+How clients reach the data plane: loadBalancer | nodePort | clusterIP | hostPort.
+Single source of truth for the Service type and for the hostPort on the pods.
+*/}}
+{{- define "caddy-gateway.exposure" -}}
+{{- default "loadBalancer" .Values.service.exposure -}}
+{{- end }}
+
+{{- define "caddy-gateway.serviceType" -}}
+{{- $e := include "caddy-gateway.exposure" . -}}
+{{- if eq $e "loadBalancer" -}}
+LoadBalancer
+{{- else if eq $e "nodePort" -}}
+NodePort
+{{- else if or (eq $e "clusterIP") (eq $e "hostPort") -}}
+ClusterIP
+{{- else -}}
+{{- fail (printf "service.exposure=%q is not supported (loadBalancer | nodePort | clusterIP | hostPort)" $e) -}}
+{{- end -}}
+{{- end }}
+
+{{- define "caddy-gateway.hostPortsEnabled" -}}
+{{- if eq (include "caddy-gateway.exposure" .) "hostPort" -}}true{{- else -}}false{{- end -}}
+{{- end }}
+
 {{- define "caddy-gateway.listenerPorts" -}}
 {{- $out := list -}}
 {{- $seen := dict -}}
@@ -134,7 +168,7 @@ port/protocol because two listeners can share a port (TLSRouteModeMixed).
 {{- $key := printf "%d/%s" (int .port) $protocol -}}
 {{- if not (hasKey $seen $key) -}}
 {{- $_ := set $seen $key .name -}}
-{{- $out = append $out (printf "- name: %s\n  containerPort: %d\n  protocol: %s%s" .name (int .port) $protocol (ternary (printf "\n  hostPort: %d" (int .port)) "" (and $.Values.dataPlane.hostPorts.enabled (eq (toString $.Values.dataPlane.hostPorts.enabled) "true")))) -}}
+{{- $out = append $out (printf "- name: %s\n  containerPort: %d\n  protocol: %s%s" .name (int .port) $protocol (ternary (printf "\n  hostPort: %d" (int .port)) "" (eq (include "caddy-gateway.hostPortsEnabled" $) "true"))) -}}
 {{- end -}}
 {{- end -}}
 {{- join "\n" $out -}}

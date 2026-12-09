@@ -108,12 +108,19 @@ The table below is the quick reference.
 | `dataPlane.podSecurityContext`                                                        | `runAsUser 1000`, `fsGroup 100`, `RuntimeDefault`, `ip_unprivileged_port_start=0` | Non-root ports 80/443 and readable CSI files (`ca.crt` is mode 0600, so the `fsGroup` matters).                            |
 | `dataPlane.admin.port` / `.rbacProxy.port`                                            | `2019` / `2021`                                                                   | Caddy admin API and the TLS proxy in front of it.                                                                          |
 | `dataPlane.admin.rbacProxy.{enabled,image,certManager,tlsSecret,authorization}`       | enabled, cert from CSI, `caddy/config`                                            | The proxy is not optional: the admin API has no authentication of its own.                                                 |
-| `service.{type,annotations,ports,externalTrafficPolicy}`                              | `LoadBalancer` / derived from listeners                                           | `service.ports` overrides the ports derived from `gateway.listeners`.                                                      |
+| `service.exposure` / `.nodePorts`                                                     | `loadBalancer` / auto                                                             |
 | `gateway.create` / `.name` / `.className` / `.addresses` / `.allowedRoutesNamespaces` | `false` / `caddy` / `caddy`                                                       | Optional Gateway.                                                                                                          |
 | `gateway.listeners[]`                                                                 | two entries (`http`, `https`)                                                     | `name`, `port`, `protocol`, `hostname`, `allowedRoutes`, `tls`.                                                            |
 | `gateway.listeners[].allowedRoutes`                                                   | inherited from `gateway.allowedRoutesNamespaces`                                  |                                                                                                                            |
 | `gateway.tls.frontend.{default,perPort}`                                              | empty                                                                             | `AllowValidOnly` / `AllowInsecureFallback` for client-certificate validation.                                              |
 | `listenerSets[]` / `referenceGrants[]`                                                | empty                                                                             | Optional ListenerSet and ReferenceGrant objects.                                                                           |
+
+`service.exposure` decides how clients reach the data plane: `loadBalancer`
+(Service type LoadBalancer), `nodePort` (Service type NodePort, `service.nodePorts`
+pins a port per listener), `clusterIP` (inside the cluster only) or `hostPort`
+(Service type ClusterIP plus hostPort bound by the CNI on the node — needs
+`dataPlane.replicaCount: 1`, `strategy: Recreate` and a PodSecurity level that
+allows hostPort). Anything else fails the render.
 
 Note on image tags: the public GHCR repository carries `latest` and tags up to
 `v0.2.12`. Versioned images matching `appVersion` live in the project's private

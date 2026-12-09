@@ -5,7 +5,7 @@ What was created:
   * controller Deployment ({{ .Values.replicaCount }} replica) serving metrics on
     port {{ .Values.metrics.port }}
   * data plane {{ if .Values.dataPlane.enabled }}Deployment/Service "{{ include "caddy-gateway.dataPlaneName" . }}" with
-    {{ len .Values.gateway.listeners }} listener port(s), Service type {{ .Values.service.type }}{{ else }}(disabled){{ end }}
+    {{ len .Values.gateway.listeners }} listener port(s), Service type {{ include "caddy-gateway.serviceType" . }}{{ if eq (include "caddy-gateway.exposure" .) "hostPort" }} + hostPort{{ end }}{{ else }}(disabled){{ end }}
   * GatewayClass {{ .Values.gatewayClass.name }} -> {{ .Values.gatewayClass.controllerName }}
   {{- if .Values.gateway.create }}
   * Gateway {{ .Values.gateway.name }} ({{ len .Values.gateway.listeners }} listeners{{ if .Values.gateway.tls.frontend.perPort }}, mTLS on {{ len .Values.gateway.tls.frontend.perPort }} port(s){{ end }})

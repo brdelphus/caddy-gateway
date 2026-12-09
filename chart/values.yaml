@@ -285,12 +285,12 @@ dataPlane:
   args:
     - run
 
-  # Data plane replicas. More than one needs a Service type that spreads traffic
-  # (LoadBalancer/NodePort) and hostPorts.enabled=false.
+  # Data plane replicas. More than one needs service.exposure loadBalancer or
+  # nodePort; with hostPort two pods on the same node would fight for the port.
   replicaCount: 1
 
-  # With hostPorts.enabled=true the pod binds the node port, so a second pod
-  # cannot sit next to the old one: replace instead of surging.
+  # With service.exposure=hostPort the pod binds the ports on the node, so a
+  # second pod cannot sit next to the old one: replace instead of surging.
   strategy:
     type: Recreate
 
@@ -301,12 +301,6 @@ dataPlane:
     create: true
     # Empty means "use the generated name".
     name:
-
-  hostPorts:
-    # Option A: false — clients reach the pods through the Service only.
-    # Option B: true  — bind the listener ports on the node itself. Needed when
-    #                   an external load balancer talks to the nodes.
-    enabled: false
 
   admin:
     # Caddy admin API port inside the pod.
@@ -404,15 +398,42 @@ dataPlane:
 # Service in front of the data plane. Its ports follow the Gateway listeners
 # unless service.ports is set explicitly.
 service:
-  # Create the Service. Set to false when another object reaches the pods.
+  # Create the Service. Set to false when another object reaches the pods
+  # directly. The controller discovers the data plane through the EndpointSlices
+  # of this Service, so disabling it leaves the Gateway without a data plane.
   enabled: true
-  # LoadBalancer | NodePort | ClusterIP
-  type: LoadBalancer
+
+  # How clients reach the data plane. This single key decides the Service type
+  # and whether the pods bind the node ports — pick one:
+  #   loadBalancer — Service type LoadBalancer: the cloud/human LB gets an EXTERNAL-IP.
+  #                  Needs a load balancer implementation (servicelb, MetalLB,
+  #                  kube-vip); without one the Service stays <pending> forever.
+  #   nodePort     — Service type NodePort: clients hit <any node>:<30000-32767>.
+  #                  Works on any cluster, no LB controller needed.
+  #   clusterIP    — Service type ClusterIP: reachable only inside the cluster,
+  #                  for an Ingress/another proxy in front. No node port at all.
+  #   hostPort     — Service type ClusterIP plus hostPort on every listener of
+  #                  the pods: the port is bound on the node by the CNI. Needs
+  #                  dataPlane.replicaCount=1, strategy Recreate and a namespace
+  #                  whose PodSecurity allows hostPort (baseline rejects it, so
+  #                  privileged).
+  exposure: loadBalancer
+
+  # Pin the node port per listener name (nodePort exposure only). Empty lets the
+  # API server pick inside 30000-32767.
+  # Example:
+  #   nodePorts:
+  #     http: 30080
+  #     https: 30443
+  nodePorts: {}
+
   # Local keeps the client IP and needs one node per replica; Cluster spreads.
+  # Only emitted for the loadBalancer exposure.
   externalTrafficPolicy: Local
   # PreferDualStack | SingleStack | RequireDualStack
   ipFamilyPolicy: PreferDualStack
-  # Ask the load balancer for a specific address (cloud dependent).
+  # Ask the load balancer for a specific address (loadBalancer exposure only,
+  # cloud dependent).
   # Example: loadBalancerIP: 203.0.113.10
   loadBalancerIP: ""
   annotations: {}

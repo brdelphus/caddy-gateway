@@ -11,8 +11,8 @@ metadata:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
-  type: {{ .Values.service.type }}
-  {{- if eq .Values.service.type "LoadBalancer" }}
+  type: {{ include "caddy-gateway.serviceType" . }}
+  {{- if eq (include "caddy-gateway.serviceType" .) "LoadBalancer" }}
   externalTrafficPolicy: {{ .Values.service.externalTrafficPolicy }}
   {{- with .Values.service.loadBalancerIP }}
   loadBalancerIP: {{ . }}
