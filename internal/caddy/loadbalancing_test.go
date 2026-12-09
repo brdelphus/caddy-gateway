@@ -13,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 
+	"github.com/butlergroup/caddy-gateway/internal/caddyv2/caddyhttp"
 	"github.com/butlergroup/caddy-gateway/internal/caddyv2/caddyhttp/headers"
 )
 
@@ -126,6 +127,33 @@ func TestGetHTTPServerSeparatesTransportPools(t *testing.T) {
 	}
 	if !strings.Contains(out, `"versions":["h2c"]`) {
 		t.Fatalf("expected the h2c transport to be kept, got:\n%s", out)
+	}
+}
+
+// TestGetHTTPServerRejectsWeightsAcrossPools: weights live inside one
+// reverse_proxy, so a weighted rule that spans pools cannot be expressed.
+// Silently rendering two handlers would send every request to the first
+// upstream, which looks like a working route with a broken split.
+func TestGetHTTPServerRejectsWeightsAcrossPools(t *testing.T) {
+	h2c := "kubernetes.io/h2c"
+
+	i := lbTestInput(
+		gatewayv1.HTTPRouteRule{
+			BackendRefs: []gatewayv1.HTTPBackendRef{
+				lbBackendRef("app-a", prefixPtr(int32(9))),
+				lbBackendRef("app-h2c", prefixPtr(int32(1))),
+			},
+		},
+		lbTestService("app-a", "10.43.0.10", nil),
+		lbTestService("app-h2c", "10.43.0.11", &h2c),
+	)
+
+	_, err := i.getHTTPServer(&caddyhttp.Server{}, i.Gateway.Spec.Listeners[0])
+	if err == nil {
+		t.Fatal("expected an error for weights spanning backend pools")
+	}
+	if !strings.Contains(err.Error(), "weights require") {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }
 

@@ -414,6 +414,12 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 				// upstream pool, so they get their own.
 				pools := map[string]*backendPool{}
 				var poolKeys []string
+				// Weights only mean something inside one reverse_proxy: Caddy's
+				// weighted_round_robin distributes across the upstreams of a
+				// single handler. Backends that differ in transport settings or
+				// header filters land in different handlers, so a weighted rule
+				// spanning them would silently send everything to the first.
+				weightedSeen := false
 
 				for _, bf := range rule.BackendRefs {
 					bor := bf.BackendObjectReference
@@ -591,12 +597,17 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 					if bf.Weight != nil {
 						weight = int(*bf.Weight)
 						pool.weighted = true
+						weightedSeen = true
 					}
 
 					pool.upstreams = append(pool.upstreams, &reverseproxy.Upstream{
 						Dial: net.JoinHostPort(service.Spec.ClusterIP, strconv.Itoa(int(port))),
 					})
 					pool.weights = append(pool.weights, weight)
+				}
+
+				if weightedSeen && len(poolKeys) > 1 {
+					return nil, fmt.Errorf(`weights require every backend of the rule to share the same transport and header settings; this rule spans %d backend pools (differing appProtocol, BackendTLSPolicy or backend filters)`, len(poolKeys))
 				}
 
 				for _, key := range poolKeys {
