@@ -85,7 +85,6 @@ waf:
   # plus extraDirectives.
   disableCRS: false
 
-
 leaderElection:
   enabled: true
   # Lease used for controller-runtime leader election. Keep this in sync with
