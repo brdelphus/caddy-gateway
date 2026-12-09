@@ -16,16 +16,11 @@ on:
 jobs:
   test:
     name: Test
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # The macOS runner of this fork never picks the job up: it sits in the
-        # queue for ~15 min and is cancelled without running a single step, so
-        # every pull request ends up UNSTABLE for a reason that has nothing to
-        # do with the code. The controller only ships for Linux anyway.
-        os: [ubuntu-latest, windows-latest]
-        go: ["1.27.0"]
+    # Linux only. The controller ships a linux container image, so the Windows
+    # runner never exercised anything that gets built or deployed — it just made
+    # every pull request wait longer (and the macOS runner never even picked the
+    # job up: ~15 min in the queue, cancelled without running a step).
+    runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
@@ -40,7 +35,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ matrix.go }}
+          go-version: "1.27.0"
 
       - name: go mod download
         env:
