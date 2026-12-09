@@ -22,7 +22,55 @@ utilizing [Caddy](https://caddyserver.com/) as the underlying web server.
 
 - Created to update dependencies and include the latest version of Caddy during builds
 - Several security scanners have been added to the repo to ensure any issues are found quickly
-- Will be maintained (depenencies/packages updated & CVEs addressed in a timely manner, etc.)
+- Will be maintained (dependencies/packages updated & CVEs addressed in a timely manner, etc.)
+
+### What this fork adds
+
+Besides the upstream controller, this fork programs and advertises the Gateway API features below and
+ships a Helm chart that installs the controller together with a Caddy data plane wired for it.
+
+**Routing**
+
+- `GRPCRoute`, including `h2c` on a cleartext listener
+- `TCPRoute`, `UDPRoute` and `TLSRoute` (`Terminate`, `Passthrough` and mixed listeners on one port)
+- `BackendTLSPolicy` and `ReferenceGrant`, including its enforcement for cross-namespace backends
+- `ListenerSet`, attached to a `Gateway` in the same or in a granted namespace
+
+**HTTPRoute filters and matching**
+
+- CORS, `RequestMirror`, per-`backendRef` request header modification
+- `URLRewrite.Hostname`, `ReplacePrefixMatch`, named rules
+- Redirects with `301`, `302`, `303`, `307` and `308`, keeping `requestRedirect.port`
+- Query parameter and method matches
+- Retries with `retry_match`, backend request timeouts and backend traffic weights
+
+**TLS**
+
+- Frontend client certificate validation (`Gateway.spec.tls.frontend`), both `AllowValidOnly` and
+  `AllowInsecureFallback`
+- Listener TLS options mapped onto the Caddy connection policy, one policy per listener
+- TLS terminated on listeners without a hostname
+
+**Gateway behaviour**
+
+- `Gateway.spec.addresses` is honoured and an empty address list is allowed
+- Per-listener status in `Gateway.status.listeners`; `Programmed=False` when Caddy cannot be
+  configured, and the listener status is still published in that case
+- Route hostnames are intersected with the listener hostname instead of overwriting it, listeners
+  sharing a port stay isolated, and stale parent references are dropped
+- The `GatewayClass` `supportedFeatures` status is refreshed when the build changes
+
+### Helm chart
+
+`chart/` installs the controller and, optionally, a Caddy data plane: the admin API sits behind
+`kube-rbac-proxy` with a cert-manager issued serving certificate, and the data plane Service and
+Deployment ports follow `gateway.listeners`. The chart can also run the data plane alone in a
+namespace programmed by a controller installed elsewhere. See [chart/README.md](./chart/README.md).
+
+### Data plane image
+
+The chart defaults to `ghcr.io/brdelphus/caddy-waf`, a Caddy build with `caddy-l4` (TCP/UDP
+listeners), Coraza (WAF) and `caddy-request-mirror`, which a stock Caddy image cannot serve.
 
 ## Sponsorship/Donation
 
@@ -65,7 +113,7 @@ for any Route resources and is where your requests will be processed.
 
 ## Gateway API Support
 
-Requires Gateway API v1.4.0 CRDs to be installed on your cluster (some experimental CRDs are supported but are optional)
+Requires Gateway API v1.5.1 CRDs to be installed on your cluster (some experimental CRDs are supported but are optional)
 
 ### Resource Support
 
@@ -77,7 +125,7 @@ Support for missing resources is planned but not yet implemented.
 - [ ] [BackendLBPolicy](https://gateway-api.sigs.k8s.io/geps/gep-1619/)
 - [x] [BackendTLSPolicy](https://gateway-api.sigs.k8s.io/api-types/backendtlspolicy/)
 - [x] [HTTPRoute](https://gateway-api.sigs.k8s.io/api-types/httproute/)
-- [ ] [GRPCRoute](https://gateway-api.sigs.k8s.io/api-types/grpcroute/)
+- [x] [GRPCRoute](https://gateway-api.sigs.k8s.io/api-types/grpcroute/)
 - [x] [TLSRoute](https://gateway-api.sigs.k8s.io/concepts/api-overview/#tlsroute)
 - [x] [TCPRoute](https://gateway-api.sigs.k8s.io/concepts/api-overview/#tcproute-and-udproute)
 - [x] [UDPRoute](https://gateway-api.sigs.k8s.io/concepts/api-overview/#tcproute-and-udproute)
@@ -111,6 +159,25 @@ kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/downloa
 The Controller requires you to provide your own Caddy instance. In the future, we may provide a CRD
 that will allow us to automatically deploy and manage Caddy for you, but for now you can use our
 pre-made deployment templates (or bring your own).
+
+#### Helm chart
+
+`chart/` deploys the controller and, optionally, the Caddy data plane it programs, including the
+RBAC the `kube-rbac-proxy` in front of the admin API needs:
+
+```sh
+helm install caddy-gateway ./chart -n caddy-system --create-namespace \
+  --set gateway.create=true \
+  --set 'gateway.listeners[0].name=http'  --set 'gateway.listeners[0].port=80'  --set 'gateway.listeners[0].protocol=HTTP' \
+  --set 'gateway.listeners[1].name=https' --set 'gateway.listeners[1].port=443' --set 'gateway.listeners[1].protocol=HTTPS' \
+  --set 'gateway.listeners[1].tls.mode=Terminate' \
+  --set 'gateway.listeners[1].tls.certificateRefs[0].name=wildcard-tls'
+```
+
+See [chart/README.md](./chart/README.md) for every value and for running the data plane alone in a
+namespace programmed by a controller installed elsewhere.
+
+#### Deploying Caddy yourself
 
 Before deploying Caddy however, there are a few things you need to consider.
 
