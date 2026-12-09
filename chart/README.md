@@ -81,6 +81,13 @@ leaves the Gateway without addresses (traffic still works through the Service).
 
 ## Values
 
+`values.yaml` is the annotated menu: every key is documented in place, with the shipped
+value, an example of the alternative and why the option exists. Section 9 of that file
+lists what the controller supports through Gateway API objects (HTTPRoute filters,
+GRPCRoute, TLSRoute, TCPRoute, UDPRoute, BackendTLSPolicy), which are not chart values.
+
+The table below is the quick reference.
+
 | Key                                                                                   | Default                                                                           | Description                                                                                                                |
 | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `namespace.create`                                                                    | `true`                                                                            | Create the namespace.                                                                                                      |
@@ -104,6 +111,7 @@ leaves the Gateway without addresses (traffic still works through the Service).
 | `service.{type,annotations,ports,externalTrafficPolicy}`                              | `LoadBalancer` / derived from listeners                                           | `service.ports` overrides the ports derived from `gateway.listeners`.                                                      |
 | `gateway.create` / `.name` / `.className` / `.addresses` / `.allowedRoutesNamespaces` | `false` / `caddy` / `caddy`                                                       | Optional Gateway.                                                                                                          |
 | `gateway.listeners[]`                                                                 | two entries (`http`, `https`)                                                     | `name`, `port`, `protocol`, `hostname`, `allowedRoutes`, `tls`.                                                            |
+| `gateway.listeners[].allowedRoutes`                                                   | inherited from `gateway.allowedRoutesNamespaces`                                  |                                                                                                                            |
 | `gateway.tls.frontend.{default,perPort}`                                              | empty                                                                             | `AllowValidOnly` / `AllowInsecureFallback` for client-certificate validation.                                              |
 | `listenerSets[]` / `referenceGrants[]`                                                | empty                                                                             | Optional ListenerSet and ReferenceGrant objects.                                                                           |
 

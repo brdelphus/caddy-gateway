@@ -20,9 +20,20 @@ spec:
       {{- with .hostname }}
       hostname: {{ . }}
       {{- end }}
+      {{- with .allowedRoutes }}
+      allowedRoutes:
+        {{- toYaml . | nindent 8 }}
+      {{- else }}
       allowedRoutes:
         namespaces:
+          {{- if kindIs "map" $.Values.gateway.allowedRoutesNamespaces }}
+          from: Selector
+          selector:
+            {{- toYaml $.Values.gateway.allowedRoutesNamespaces | nindent 12 }}
+          {{- else }}
           from: {{ default "Same" $.Values.gateway.allowedRoutesNamespaces }}
+          {{- end }}
+      {{- end }}
       {{- with .tls }}
       tls:
         {{- toYaml . | nindent 8 }}

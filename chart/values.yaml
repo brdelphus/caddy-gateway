@@ -1,51 +1,53 @@
-# Default values for caddy-gateway.
+# caddy-gateway — chart values as a menu
 #
-# The chart installs:
-#   * the Gateway API controller (a Deployment that translates Gateway API
-#     objects into a Caddy configuration through its admin API),
-#   * the data plane Deployment/Service that actually terminates traffic, and
-#   * optionally a Gateway that already exercises every supported feature.
+# How to read this file
+# ---------------------
+# Every key is a menu item: the shipped value, an example of the alternative and
+# the reason it exists sit right next to it. Nothing is mandatory — a bare
 #
-# A data plane still has to run in every namespace that hosts Gateways; the
-# controller programs the Deployment and the Service it finds there.
+#   helm install caddy-gateway ./chart -n caddy-system --create-namespace
+#
+# installs the controller only, and every section below can be switched on or
+# off independently.
+#
+# Section 9 lists what the controller supports but the chart cannot express as a
+# value, because it belongs to Gateway API objects and not to the release. Those
+# entries carry a ready-to-paste example, so this file is the single menu of
+# supported options.
+#
+# Index
+#  1. Names and namespace ............... nameOverride, namespace, labels
+#  2. Controller ........................ Deployment, image, RBAC, metrics, scheduling
+#  3. GatewayClass and WAF .............. the class every Gateway binds to, Coraza
+#  4. Data plane ........................ the pods that terminate traffic
+#  5. Service ........................... how clients reach the data plane
+#  6. Gateway ........................... listeners per protocol, frontend mTLS
+#  7. Delegation ........................ ListenerSet and ReferenceGrant
+#  8. Extras ............................ volumes, security contexts, tolerations
+#  9. By object, not by value ........... HTTPRoute filters, GRPCRoute, TLSRoute,
+#                                        TCPRoute, UDPRoute, BackendTLSPolicy
 
-replicaCount: 1
+# ---------------------------------------------------------------------------
+# 1. Names and namespace
+# ---------------------------------------------------------------------------
 
-controller:
-  # Install the controller itself (Deployment, ServiceAccount, RBAC, metrics
-  # Service). Set to false to install only the data plane and the Gateway — for
-  # example when a controller already runs in the cluster and a new namespace
-  # just needs its own data plane.
-  enabled: true
-  # When this namespace is programmed by a controller running elsewhere
-  # (controller.enabled=false), grant that controller's ServiceAccount the
-  # `create` verb on the virtual caddy/config resource. kube-rbac-proxy turns the
-  # admin API request into a SubjectAccessReview in this namespace, so without
-  # this binding the controller gets 403 Forbidden.
-  dataPlaneAccess:
-    serviceAccount:
-      name: ""
-      namespace: ""
-
-image:
-  registry: ghcr.io
-  repository: butlergroup/caddy-gateway
-  # Empty means "use .Chart.AppVersion". Note that the public registry only
-  # carries tags up to v0.2.12 plus `latest`; the versioned images used by the
-  # upstream project live in a private ACR (containerbutler.azurecr.io).
-  tag: "v0.2.74"
-  pullPolicy: IfNotPresent
-
-imagePullSecrets: []
-
+# Override the chart name used in resource names. Empty keeps "caddy-gateway".
+# Example: nameOverride: "gateway"
 nameOverride: ""
+# Override the full generated name. Empty keeps "<release>-caddy-gateway".
+# Example: fullnameOverride: "gw"
 fullnameOverride: ""
 
 namespace:
-  # Create the namespace that holds the controller.
+  # Create the namespace that holds the controller and the data plane.
+  # Option A: true  — the chart owns the namespace and its PSA labels.
+  # Option B: false — the namespace is managed outside this release.
   create: true
-  # Defaults to the release namespace when empty.
+  # Namespace name. Empty means "use the release namespace".
+  # Example: name: networking
   name: caddy-system
+  # Pod Security Admission labels. The shipped values satisfy "restricted";
+  # loosen only when the data plane needs it.
   labels:
     pod-security.kubernetes.io/enforce: restricted
     pod-security.kubernetes.io/enforce-version: latest
@@ -54,57 +56,146 @@ namespace:
     pod-security.kubernetes.io/warn: restricted
     pod-security.kubernetes.io/warn-version: latest
 
+# ---------------------------------------------------------------------------
+# 2. Controller
+# ---------------------------------------------------------------------------
+
+# Replicas of the controller Deployment. More than one only helps with
+# leaderElection.enabled: the standby does nothing but hold the lease.
+replicaCount: 1
+
+controller:
+  # Install the controller (Deployment, ServiceAccount, RBAC, metrics Service).
+  # Option A: true  — full install; programs every Gateway in the cluster.
+  # Option B: false — namespace-scoped install: only the data plane and the
+  #                   Gateway, for a namespace programmed elsewhere.
+  enabled: true
+
+  # Only used with controller.enabled=false. The remote controller reaches the
+  # admin API through kube-rbac-proxy, which issues a SubjectAccessReview
+  # against THIS namespace; without the binding this block creates, that
+  # controller gets 403 Forbidden when it pushes the config.
+  dataPlaneAccess:
+    # ServiceAccount of the controller running elsewhere.
+    # Example:
+    #   serviceAccount:
+    #     name: caddy-gateway
+    #     namespace: caddy-system
+    serviceAccount:
+      name: ""
+      namespace: ""
+
+image:
+  # Controller image. Empty tag means "use .Chart.AppVersion". The public
+  # registry only carries tags up to v0.2.12 plus `latest`; the versioned images
+  # used by the upstream project live in a private ACR
+  # (containerbutler.azurecr.io).
+  registry: ghcr.io
+  repository: butlergroup/caddy-gateway
+  tag: "v0.2.74"
+  # IfNotPresent | Always | Never
+  pullPolicy: IfNotPresent
+
+# Secrets used to pull the controller image.
+# Example:
+#   imagePullSecrets:
+#     - name: ghcr-pull
+imagePullSecrets: []
+
 serviceAccount:
+  # Create the controller ServiceAccount.
   create: true
+  # Name of that ServiceAccount. Empty means "use the generated name".
   name: caddy-gateway
+  # Annotations, e.g. for a cloud workload identity.
+  # Example:
+  #   annotations:
+  #     eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/caddy
   annotations: {}
 
 rbac:
+  # Create the ClusterRole/ClusterRoleBinding the controller needs to watch
+  # Gateways, routes, Services, EndpointSlices, Secrets and the Gateway API CRDs.
+  # Set to false when the role is managed by another release.
   create: true
 
 gatewayClass:
+  # Create the GatewayClass every Gateway of this release binds to.
   create: true
+  # Name of the GatewayClass object; referenced by gateway.className below.
   name: caddy
+  # Controller name this build answers to. Keep the default unless you build a
+  # renamed controller.
   controllerName: caddyserver.com/gateway-controller
 
-# Coraza WAF: creates the WAFConfig referenced by the GatewayClass
-# parametersRef. The controller then prepends the "waf" handler to every HTTP
-# route of the Gateways using that class.
+# ---------------------------------------------------------------------------
+# 3. Coraza WAF
+# ---------------------------------------------------------------------------
+
+# Creates a WAFConfig object and points GatewayClass.spec.parametersRef at it;
+# the controller then prepends the "waf" handler to every HTTP route of the
+# Gateways using that class. The data plane image must be built with the Coraza
+# module (see dataPlane.image), otherwise the handler does not exist.
 waf:
+  # Option A: false — no WAFConfig, no parametersRef, no filtering.
+  # Option B: true  — WAFConfig created and wired into the GatewayClass.
   enabled: false
   # Name of the WAFConfig object, created in the release namespace.
   name: default
-  # On blocks, DetectionOnly logs, Off keeps the handler idle. Quoted on
-  # purpose: bare On/Off are read as booleans by YAML 1.1.
+  # On            — block requests that match a rule
+  # DetectionOnly — log the match and let the request through (staging)
+  # Off           — handler stays in the chain but does nothing
+  # Quoted on purpose: bare On/Off are read as booleans by YAML 1.1.
   engineMode: "On"
-  # Appended after the OWASP Core Rule Set, e.g.
+  # Extra directives appended after the OWASP Core Rule Set.
+  # Example:
   #   extraDirectives: |
   #     SecRuleRemoveById 942100
   extraDirectives: ""
   # Skip the OWASP Core Rule Set and keep only the recommended Coraza config
-  # plus extraDirectives.
+  # plus extraDirectives. Useful when you ship your own rule set.
   disableCRS: false
 
+# ---------------------------------------------------------------------------
+# 4. Controller runtime details
+# ---------------------------------------------------------------------------
+
 leaderElection:
+  # Only one controller replica programs Caddy at a time. Required when
+  # replicaCount > 1.
   enabled: true
-  # Lease used for controller-runtime leader election. Keep this in sync with
-  # the resourceNames entry in the Role when changing it.
+  # Lease used for leader election. Keep it in sync with the resourceNames entry
+  # in the Role when changing it.
   leaseName: 657d83d7.caddyserver.com
 
-# Client certificate mounted at /var/run/secrets/tls and used to talk to the
-# Caddy Admin API. Requires cert-manager and the cert-manager CSI driver.
+# Serving certificate the controller mounts at /var/run/secrets/tls to talk to
+# the Caddy Admin API. Requires cert-manager and the cert-manager CSI driver.
+# Option B: certManager.enabled=false and mount a Secret of your own through
+# extraVolumes/extraVolumeMounts.
 certManager:
   enabled: true
+  # Issuer used for the controller's client certificate.
   issuerName: caddy
+  # Issuer | ClusterIssuer
   issuerKind: Issuer
+  # Lifetime of the issued certificate.
   duration: 72h
 
 metrics:
+  # Expose controller-runtime metrics (reconcile counts, queue depth, errors).
   enabled: true
   port: 8080
 
 podAnnotations: {}
 
+# Pod-level security context of the controller.
+# Example for a cluster that runs everything non-root:
+#   podSecurityContext:
+#     runAsNonRoot: true
+#     runAsUser: 65532
+#     fsGroup: 65532
+#     seccompProfile:
+#       type: RuntimeDefault
 podSecurityContext:
   runAsUser: 1000
   runAsGroup: 100
@@ -119,10 +210,14 @@ resources:
     memory: 1Gi
 
 topologySpreadConstraints:
+  # Spread controller replicas across nodes. Only matters with replicaCount > 1.
   enabled: true
 
 nodeSelector: {}
 
+# Default tolerations: the controller is happy on a control-plane node or on a
+# tainted addons-only node. Empty the list to schedule on workers only.
+# Example: tolerations: []
 tolerations:
   - key: node-role.kubernetes.io/control-plane
     effect: NoSchedule
@@ -144,55 +239,85 @@ affinity:
               values:
                 - linux
 
+# Extra volumes/mounts for the controller pod, e.g. a CA bundle or a client
+# certificate when certManager.enabled=false.
+# Example:
+#   extraVolumes:
+#     - name: admin-tls
+#       secret:
+#         secretName: controller-client-tls
+#   extraVolumeMounts:
+#     - name: admin-tls
+#       mountPath: /var/run/secrets/tls
 extraVolumes: []
 extraVolumeMounts: []
 
 # ---------------------------------------------------------------------------
-# Data plane: the pods that terminate traffic.
+# 5. Data plane
 # ---------------------------------------------------------------------------
+
+# The pods that actually terminate traffic. The controller programs the
+# Deployment and the Service it finds in the Gateway namespace, so the name and
+# the labels of this block are part of the contract.
 dataPlane:
+  # Option A: true  — ship a data plane with this release.
+  # Option B: false — bring your own Caddy (it must carry caddy-l4 for TCP/UDP).
   enabled: true
-  # The controller programs the Deployment and the Service it finds in the
-  # Gateway namespace, so the name is part of the contract.
+  # Deployment name the controller looks for in the Gateway namespace.
   name: caddy
+
   image:
-    # A stock caddy image speaks HTTP only. TCP/UDP listeners need caddy-l4,
-    # the WAF filter needs coraza and the RequestMirror filter needs
-    # caddy-request-mirror: build with xcaddy and drop the result here.
+    # A stock caddy image speaks HTTP only: TCP/UDP/TLS listeners need caddy-l4,
+    # the WAF filter needs coraza, RequestMirror needs caddy-request-mirror.
+    # Build it with xcaddy and point the repository at the result.
     registry: ghcr.io
     repository: brdelphus/caddy-waf
     # Empty means "use .Chart.AppVersion".
     tag: "v0.2.74"
+    # IfNotPresent | Always | Never
     pullPolicy: IfNotPresent
-  # The entrypoint is pinned here so the container does not depend on the
-  # image carrying one.
+
+  # Entrypoint pinned here so the container does not depend on the image
+  # carrying one. Any `args:` in a Pod replaces the image CMD, so keep both.
   command:
     - /usr/bin/caddy
+  # Example: ["run", "--config", "/etc/caddy/caddy.json", "--adapter", "json"]
   args:
     - run
+
+  # Data plane replicas. More than one needs a Service type that spreads traffic
+  # (LoadBalancer/NodePort) and hostPorts.enabled=false.
   replicaCount: 1
-  # The data plane binds hostPort 80/443, so a second pod cannot be scheduled
-  # next to the old one: replace instead of surging.
+
+  # With hostPorts.enabled=true the pod binds the node port, so a second pod
+  # cannot sit next to the old one: replace instead of surging.
   strategy:
     type: Recreate
-  # The admin API is protected by kube-rbac-proxy, which needs to create
-  # SubjectAccessReviews on behalf of the controller, so the data plane gets its
+
+  # The admin API is protected by kube-rbac-proxy, which creates
+  # SubjectAccessReviews on behalf of the controller: the data plane gets its
   # own ServiceAccount bound to system:auth-delegator.
   serviceAccount:
     create: true
+    # Empty means "use the generated name".
     name:
+
   hostPorts:
-    # Bind the listener ports on the node itself. Needed when an external load
-    # balancer talks to the nodes; drop it when the Service is a real
-    # LoadBalancer or hostNetwork is used.
+    # Option A: false — clients reach the pods through the Service only.
+    # Option B: true  — bind the listener ports on the node itself. Needed when
+    #                   an external load balancer talks to the nodes.
     enabled: false
+
   admin:
+    # Caddy admin API port inside the pod.
     port: 2019
     # The admin API has no authentication of its own: kube-rbac-proxy puts a
     # SubjectAccessReview in front of it. The controller reads the EndpointSlice
-    # of the Service and talks to port 2021 of the pod, so the port does not
-    # need to be exposed by the Service.
+    # of the Service and talks to rbacProxy.port, so that port does not need to
+    # be exposed by the Service.
     rbacProxy:
+      # Option A: true  — admin API only reachable with a SubjectAccessReview.
+      # Option B: false — admin API open inside the cluster (development only).
       enabled: true
       image: quay.io/brancz/kube-rbac-proxy:v0.17.1
       port: 2021
@@ -217,6 +342,7 @@ dataPlane:
           # Empty means "{ release namespace }/{ dataPlane name }".
           namespace: ""
           name: ""
+
   resources:
     limits:
       cpu: "2"
@@ -224,6 +350,7 @@ dataPlane:
     requests:
       cpu: 200m
       memory: 512Mi
+
   nodeSelector: {}
   tolerations: []
   affinity: {}
@@ -238,9 +365,12 @@ dataPlane:
     fsGroup: 100
     seccompProfile:
       type: RuntimeDefault
+    # Lets a non-root process bind 80/443 inside the pod.
     sysctls:
       - name: net.ipv4.ip_unprivileged_port_start
         value: "0"
+  # Container-level context. Drop ALL and add back only what a custom build
+  # needs (NET_BIND_SERVICE for privileged ports when the pod runs as root).
   securityContext:
     capabilities:
       drop:
@@ -248,41 +378,115 @@ dataPlane:
     privileged: false
     readOnlyRootFilesystem: true
     allowPrivilegeEscalation: false
+
+  # Extra environment variables for the data plane container.
+  # Example:
+  #   extraEnv:
+  #     - name: XDG_CONFIG_HOME
+  #       value: /tmp/caddy
   extraEnv: []
+  # Extra volumes/mounts: a Caddyfile, a CA bundle, client certificates.
+  # Example:
+  #   extraVolumes:
+  #     - name: client-ca
+  #       configMap:
+  #         name: client-ca
+  #   extraVolumeMounts:
+  #     - name: client-ca
+  #       mountPath: /etc/caddy/ca
   extraVolumes: []
   extraVolumeMounts: []
 
 # ---------------------------------------------------------------------------
+# 6. Service
+# ---------------------------------------------------------------------------
+
 # Service in front of the data plane. Its ports follow the Gateway listeners
 # unless service.ports is set explicitly.
-# ---------------------------------------------------------------------------
 service:
+  # Create the Service. Set to false when another object reaches the pods.
   enabled: true
+  # LoadBalancer | NodePort | ClusterIP
   type: LoadBalancer
+  # Local keeps the client IP and needs one node per replica; Cluster spreads.
   externalTrafficPolicy: Local
+  # PreferDualStack | SingleStack | RequireDualStack
   ipFamilyPolicy: PreferDualStack
+  # Ask the load balancer for a specific address (cloud dependent).
+  # Example: loadBalancerIP: 203.0.113.10
   loadBalancerIP: ""
   annotations: {}
-  # Ports the controller does not manage (admin, metrics).
+  # Ports the controller does not manage (admin, metrics, extra protocols).
+  # Example:
+  #   extraPorts:
+  #     - name: metrics
+  #       port: 9765
+  #       targetPort: 9765
+  #       protocol: TCP
   extraPorts: []
-  # Overrides the ports derived from gateway.listeners.
+  # Override the ports derived from gateway.listeners: use it when the client
+  # side port differs from the listener port (a load balancer on 8080 for a
+  # listener on 80, for instance).
+  # Example:
+  #   ports:
+  #     - name: http
+  #       port: 8080
+  #       targetPort: 80
+  #       protocol: TCP
   ports: []
 
 # ---------------------------------------------------------------------------
-# Gateway. The listeners below cover every protocol the controller programs.
+# 7. Gateway and listeners — the whole supported menu
 # ---------------------------------------------------------------------------
+
 gateway:
+  # Option A: false — the chart installs controller + data plane and you create
+  #                   the Gateway yourself.
+  # Option B: true  — render the Gateway below, which exercises every protocol.
   create: false
+  # Name of the Gateway object.
   name: caddy
+  # GatewayClass this Gateway binds to (see gatewayClass.name).
   className: caddy
-  # Leave empty so the controller reports whatever the Service received. Set it
-  # to pin an address; an address the Service does not serve makes the Gateway
+  # Addresses to request. Empty lets the controller publish whatever the Service
+  # received; pinning an address the Service does not serve makes the Gateway
   # report AddressNotAssigned.
+  # Example:
+  #   addresses:
+  #     - type: IPAddress
+  #       value: 203.0.113.10
   addresses: []
+
+  # Which namespaces may attach routes to these listeners. Applies to every
+  # listener that does not declare its own allowedRoutes.
+  # Option A: Same     — only routes in the Gateway namespace (default)
+  # Option B: All      — every namespace
+  # Option C: selector — namespaces carrying these labels:
+  #   allowedRoutesNamespaces:
+  #     matchLabels:
+  #       gateway-access: "true"
+  allowedRoutesNamespaces: Same
+
+  # One entry per listener; delete the ones you do not use. Fields:
+  #   name          unique name inside the Gateway
+  #   port          port the data plane binds
+  #   protocol      HTTP | HTTPS | TLS | TCP | UDP
+  #   hostname      optional; narrows which SNI/Host this listener answers
+  #   tls           required for HTTPS and for TLS in Terminate mode
+  #   allowedRoutes optional per-listener override, including kind restriction:
+  #     allowedRoutes:
+  #       namespaces:
+  #         from: Same
+  #       kinds:
+  #         - group: gateway.networking.k8s.io
+  #           kind: HTTPRoute
   listeners:
+    # Plain HTTP. Also carries gRPC over h2c when a GRPCRoute is attached.
     - name: http
       port: 80
       protocol: HTTP
+    # HTTPS terminated by the data plane. certificateRefs must exist in the
+    # Gateway namespace, or be granted through referenceGrants below.
     - name: https
       port: 443
       protocol: HTTPS
@@ -292,12 +496,15 @@ gateway:
           - group: ""
             kind: Secret
             name: caddy-tls
+    # TLS passthrough: the data plane never sees the certificate, it routes on
+    # SNI only. Needs caddy-l4 in the image.
     - name: tls-passthrough
       port: 8443
       protocol: TLS
       hostname: passthrough.example.com
       tls:
         mode: Passthrough
+    # TLS terminated by the data plane, routing on SNI.
     - name: tls-terminate
       port: 8444
       protocol: TLS
@@ -308,44 +515,206 @@ gateway:
           - group: ""
             kind: Secret
             name: caddy-tls
+    # Raw TCP (needs caddy-l4).
     - name: tcp
       port: 9000
       protocol: TCP
+    # Raw UDP (needs caddy-l4).
     - name: udp
       port: 5353
       protocol: UDP
+
+  # Mutual TLS on the downstream side: the data plane asks every TLS client for
+  # a certificate (GatewayFrontendClientCertificateValidation).
   tls:
     frontend:
-      # Client certificates for every HTTPS listener (mutual TLS).
-      default: {}
-      # Per-port overrides. AllowValidOnly demands a certificate that chains to
-      # caCertificateRefs; AllowInsecureFallback asks for one but accepts
-      # clients without it.
-      perPort: []
-      # - port: 9443
-      #   tls:
+      # Applied to every HTTPS/TLS listener.
+      # Example — demand a certificate signed by a CA bundle in a ConfigMap:
+      #   default:
       #     validation:
       #       mode: AllowValidOnly
       #       caCertificateRefs:
       #         - group: ""
       #           kind: ConfigMap
       #           name: client-ca
+      default: {}
+      # Per-port overrides. AllowValidOnly demands a certificate that chains to
+      # caCertificateRefs; AllowInsecureFallback asks for one but accepts
+      # clients without it (good for a staged rollout).
+      perPort: []
+      # - port: 9443
+      #   mode: AllowInsecureFallback
+      #   caCertificateRefs:
+      #     - group: ""
+      #       kind: ConfigMap
+      #       name: client-ca
 
-# Extra ListenerSets attached to the Gateway (delegating part of its listeners).
+# ---------------------------------------------------------------------------
+# 8. Delegation: ListenerSet and ReferenceGrant
+# ---------------------------------------------------------------------------
+
+# ListenerSets attached to the Gateway: a team manages its own listeners without
+# editing the Gateway. Needs the experimental CRDs.
+# Example:
+#   listenerSets:
+#     - name: edge
+#       # Empty means "use gateway.name".
+#       parentRef: caddy
+#       hostname: edge.example.com
+#       listeners:
+#         - name: extra-http
+#           port: 8099
+#           protocol: HTTP
 listenerSets: []
-# - name: edge
-#   hostname: edge.example.com
-#   parentRef: caddy
-#   listeners:
-#     - name: extra-http
-#       port: 8099
-#       protocol: HTTP
 
-# ReferenceGrants letting routes from other namespaces use Services/Secrets.
+# ReferenceGrants letting HTTPRoutes from other namespaces use Services (and
+# Secrets, for certificates) in this one.
+# Example:
+#   referenceGrants:
+#     - name: allow-demo
+#       from: [demo]
+#       to:
+#         - group: ""
+#           kind: Service
+#           name: whoami
 referenceGrants: []
-# - name: allow-demo
-#   from: [demo]
-#   to:
-#     - group: ""
-#       kind: Service
-#       name: whoami
+
+# ---------------------------------------------------------------------------
+# 9. Supported by the controller, configured by objects (not by these values)
+# ---------------------------------------------------------------------------
+
+# Everything below is programmed by the controller but lives in Gateway API
+# objects, so it is not a chart value. Each entry is what the controller
+# advertises in GatewayClass.status.supportedFeatures, with a minimal example.
+#
+# HTTPRoute — matching
+#   * HTTPRouteMethodMatching
+#       matches:
+#         - method: POST
+#   * HTTPRouteQueryParamMatching
+#       matches:
+#         - queryParams:
+#             - name: page
+#               value: "2"
+#
+# HTTPRoute — filters
+#   * HTTPRouteCORS
+#       filters:
+#         - type: CORS
+#           cors:
+#             allowOrigins: ["https://app.example.com"]
+#             allowMethods: [GET, POST]
+#             allowCredentials: true
+#   * HTTPRouteRequestMirror
+#       filters:
+#         - type: RequestMirror
+#           requestMirror:
+#             backendRef: {name: shadow, port: 80}
+#   * HTTPRouteResponseHeaderModification
+#       filters:
+#         - type: ResponseHeaderModifier
+#           responseHeaderModifier:
+#             add: [{name: X-Served-By, value: caddy}]
+#             remove: [X-Powered-By]
+#   * HTTPRouteBackendRequestHeaderModification
+#       backendRefs:
+#         - name: app
+#           port: 80
+#           filters:
+#             - type: RequestHeaderModifier
+#               requestHeaderModifier:
+#                 set: [{name: X-Tenant, value: demo}]
+#   * HTTPRouteHostRewrite, HTTPRoutePathRewrite
+#       filters:
+#         - type: URLRewrite
+#           urlRewrite:
+#             hostname: internal.example.com
+#             path:
+#               type: ReplacePrefixMatch
+#               replacePrefixMatch: /v2
+#   * HTTPRoutePathRedirect, HTTPRoutePortRedirect, HTTPRouteSchemeRedirect,
+#     HTTPRoute303RedirectStatusCode, HTTPRoute307RedirectStatusCode,
+#     HTTPRoute308RedirectStatusCode
+#       filters:
+#         - type: RequestRedirect
+#           requestRedirect:
+#             scheme: https
+#             port: 443
+#             statusCode: 308
+#
+# HTTPRoute — reliability and balancing
+#   * HTTPRouteRetry, HTTPRouteRetryConnectionError
+#       rules:
+#         - retry:
+#             attempts: 3
+#             backoff: 200ms
+#             codes: [502, 503]
+#   * HTTPRouteBackendTimeout
+#       rules:
+#         - timeouts:
+#             backendRequest: 5s
+#   * Weighted backends
+#       backendRefs:
+#         - {name: app-v1, port: 80, weight: 90}
+#         - {name: app-v2, port: 80, weight: 10}
+#   * HTTPRouteBackendProtocolH2C, HTTPRouteBackendProtocolWebSocket
+#       # declared on the Service port, not on the route:
+#       ports:
+#         - port: 80
+#           appProtocol: kubernetes.io/h2c   # or kubernetes.io/ws
+#
+# GRPCRoute — GRPCRoute, GRPCRouteNamedRouteRule
+#   * gRPC over h2c against a cleartext listener
+#       rules:
+#         - matches:
+#             - method:
+#                 service: helloworld.Greeter
+#   * sessionPersistence (cookie or header affinity; no published feature name)
+#       rules:
+#         - sessionPersistence:
+#             sessionName: lb
+#             type: Cookie
+#             absoluteTimeout: 1h
+#             cookieConfig:
+#               lifetimeType: Permanent
+#       # type: Header requires sessionName and rejects absoluteTimeout
+#
+# TLSRoute — TLSRoute, TLSRouteModeTerminate, TLSRouteModeMixed
+#   * terminate on one listener, passthrough on another, both sharing a port
+#       rules:
+#         - backendRefs: [{name: app, port: 443}]
+#
+# TCPRoute and UDPRoute
+#   * one backend pool per listener
+#       rules:
+#         - backendRefs: [{name: db, port: 5432}]
+#
+# BackendTLSPolicy — BackendTLSPolicy
+#   * TLS between the data plane and the backend, CA from a ConfigMap
+#       spec:
+#         targetRefs:
+#           - group: ""
+#             kind: Service
+#             name: app
+#             sectionName: https
+#         validation:
+#           caCertificateRefs:
+#             - group: ""
+#               kind: ConfigMap
+#               name: backend-ca
+#           hostname: app.internal
+#
+# ListenerSet — ListenerSet
+#   * delegate listeners to a team (chart form: listenerSets above)
+#
+# ReferenceGrant — ReferenceGrant
+#   * let a route in another namespace use a Service or Secret here
+#     (chart form: referenceGrants above)
+#
+# Rejected on purpose (the controller refuses instead of ignoring)
+#   * HTTPRouteRequestTimeout — Caddy has no per-route total deadline
+#   * HTTPRouteRequestMultipleMirrors, HTTPRouteRequestPercentageMirror
+#   * HTTPRouteDestinationPortMatching, GatewayInfrastructurePropagation
+#   * Mesh, MeshClusterIPMatching, MeshConsumerRoute
+#   * sessionPersistence with type Header and no sessionName
+#   * sessionPersistence with type Header plus absoluteTimeout
