@@ -56,6 +56,10 @@
 - Map listener TLS options onto the Caddy connection policy
 - Refresh the `GatewayClass` status when the supported feature list changes
 - Ship a Helm chart that installs the controller and, optionally, the Caddy data plane
+- Delegate listeners: `ListenerSet` listeners carry their own `hostname`, `allowedRoutes` and
+  `tls`, and the Gateway takes `allowedListeners`
+- Chart: choose how clients reach the data plane with `service.exposure` — `loadBalancer`,
+  `nodePort`, `clusterIP` or `hostPort`
 
 #### Improvements
 
@@ -65,6 +69,12 @@
 - CI: still close the Coveralls build when a matrix job is cancelled
 - CI: drop the macOS runner from the test matrix of this fork
 - CI: stop yamlfmt from parsing Helm templates
+- Chart: derive the data plane Service and container ports from the Gateway **and** from every
+  ListenerSet listener, so a delegated listener is reachable instead of accepted and dead
+- Chart: `values.yaml` became an annotated menu — every key documents its shipped value, the
+  alternative and why the option exists
+- Docs: README covers the deployment paths, the advertised feature list and the recurring
+  pitfalls; the chart README documents delegated listeners and the exposure modes
 
 #### Fixes
 
@@ -82,6 +92,12 @@
 - Reject session persistence the controller cannot express instead of accepting it and dropping the affinity
 - Mark the Gateway not programmed when the config cannot be generated, publishing the listener status anyway
 - Drop parent status for parentRefs the route no longer has
+- RBAC: `listenersets` was granted in `gateway.networking.x-k8s.io`, which the CRD does not
+  serve, so the controller never listed a ListenerSet
+- Chart: render `ListenerSet` against `gateway.networking.k8s.io/v1` and let each listener
+  override the set-wide `hostname`
+- Reject weighted rules whose backends land in different upstream pools instead of programming
+  a split that never happens
 - Enforce ReferenceGrant for cross-namespace backends
 - Initialise the header operation maps before adding headers
 - Match the Gateway API CRDs on any served version

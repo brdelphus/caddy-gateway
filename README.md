@@ -113,7 +113,7 @@ for any Route resources and is where your requests will be processed.
 
 ## Gateway API Support
 
-Requires Gateway API v1.5.1 CRDs to be installed on your cluster (some experimental CRDs are supported but are optional)
+Requires Gateway API v1.7.0 CRDs. The controller reads whichever version of each CRD the API server serves, so older bundles keep working; the experimental ones are needed for `ListenerSet`, `BackendTLSPolicy`, `TLSRoute`, `TCPRoute` and `UDPRoute`
 
 ### Resource Support
 
@@ -210,11 +210,11 @@ We recommend installing all Gateway API CRDs, including those that are experimen
 
 ```bash
 # Install Gateway API CRDs (including those that are experimental)
-kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.5.1/experimental-install.yaml
+kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/experimental-install.yaml
 
 # Install Gateway API CRDs (only stable resources)
 # NOTE: **Do not use this command if you already ran the `experimental-install`**
-kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.5.1/standard-install.yaml
+kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml
 ```
 
 ### Installing the Controller and Caddy
@@ -237,8 +237,32 @@ helm install caddy-gateway ./chart -n caddy-system --create-namespace \
   --set 'gateway.listeners[1].tls.certificateRefs[0].name=wildcard-tls'
 ```
 
-See [chart/README.md](./chart/README.md) for every value and for running the data plane alone in a
-namespace programmed by a controller installed elsewhere.
+`service.exposure` decides how clients reach the data plane — `loadBalancer` (default),
+`nodePort` (with `service.nodePorts` pinning a port per listener), `clusterIP` (in-cluster only)
+or `hostPort` (ClusterIP plus host ports bound on the node, which needs
+`dataPlane.replicaCount: 1` and a PodSecurity level that allows host ports). Delegated
+listeners work through `gateway.allowedListeners` plus `listenerSets`.
+
+See [chart/README.md](./chart/README.md) for every value, for the ListenerSet shape and for
+running the data plane alone in a namespace programmed by a controller installed elsewhere.
+
+#### Pitfalls
+
+- **Rule order matters.** Rules are programmed in the order the API declares them and a
+  `reverse_proxy` is terminal, so a catch-all rule that matches every request shadows every
+  rule after it. Keep the widest rule last.
+- **`appProtocol` picks the upstream pool.** Backends are pooled by protocol, so the same pods
+  reached through `kubernetes.io/ws` and through plain HTTP are two pools. A weighted rule
+  whose backends span two pools is rejected rather than programmed, because Caddy would send
+  every request to the first upstream and the split would never happen.
+- **The cert-manager `Issuer` must live in the controller namespace.** The CSI volume
+  attributes carry no namespace, so `Issuer/caddy` is resolved where the controller runs.
+- **The Gateway needs a Service address.** `Programmed=True` waits for
+  `status.loadBalancer.ingress` on the data plane Service; without a load balancer controller,
+  use the `nodePort` or `hostPort` exposure instead of patching status by hand.
+- **Pod security.** The data plane needs `ip_unprivileged_port_start=0` to bind 80/443 as a
+  non-root user and the chart's `fsGroup` so the CSI files are readable; `hostPort` needs a
+  `privileged` PodSecurity level, since even `baseline` rejects it.
 
 #### Deploying Caddy yourself
 

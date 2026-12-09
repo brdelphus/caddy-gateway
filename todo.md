@@ -29,11 +29,6 @@ much damage they do if forgotten.
 
 ## P1 — chart
 
-- [ ] **`chart/README.md` is behind the templates.** Missing:
-      `gateway.allowedListeners`, per-listener `hostname`/`allowedRoutes`/`tls`
-      inside `listenerSets[]`, and the fact that ListenerSet listeners now reach the
-      data plane Service and container ports — without that they were accepted and
-      dead.
 - [ ] **The internal CA is still a manifest.** The `selfsigned` Issuer →
       `caddy-selfsigned-ca` Certificate → `caddy` Issuer chain that the data plane's
       CSI volume needs lives in `example/` as raw YAML. Either express it as chart

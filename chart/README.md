@@ -13,16 +13,20 @@ programs:
   Both the Deployment and the Service carry
   `gateway.caddyserver.com/owning-gateway`, which is how the controller finds
   them.
-- **Gateway** (`gateway.create`), **ListenerSet** (`listenerSets`) and
+- **Gateway** (`gateway.create`, with `gateway.allowedListeners` deciding who
+  may delegate listeners to it), **ListenerSet** (`listenerSets`, one object per
+  entry with per-listener `hostname`, `allowedRoutes` and `tls`) and
   **ReferenceGrant** (`referenceGrants`).
 
 ## Prerequisites
 
-1. **Gateway API CRDs.** Until the CRD-version fix lands, use a bundle whose
-   `ReferenceGrant` still serves `v1beta1`:
+1. **Gateway API CRDs.** The controller reads whichever version of each CRD the
+   API server serves, so any bundle from v1.4 onwards works. The experimental
+   bundle is required for `ListenerSet`, `BackendTLSPolicy`, `TLSRoute`,
+   `TCPRoute` and `UDPRoute`:
 
    ```sh
-   kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.4.1/experimental-install.yaml
+   kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/experimental-install.yaml
    ```
 
 2. **cert-manager + csi-driver.** The controller reads its client certificate
@@ -67,8 +71,8 @@ with `403 Forbidden (user=system:serviceaccount:<ns>:<sa>, verb=create,
 resource=caddy, subresource=config)`:
 
 ```sh
-helm install caddy ./chart -n chart-lab \
-  --set namespace.create=false --set namespace.name=chart-lab \
+helm install caddy ./chart -n data-plane \
+  --set namespace.create=false --set namespace.name=data-plane \
   --set controller.enabled=false --set gatewayClass.create=false \
   --set controller.dataPlaneAccess.serviceAccount.name=caddy-gateway \
   --set controller.dataPlaneAccess.serviceAccount.namespace=caddy-system \
@@ -79,6 +83,52 @@ The Gateway's `spec.addresses` are taken from the data plane Service
 `status.loadBalancer.ingress`, so a cluster without a load balancer controller
 leaves the Gateway without addresses (traffic still works through the Service).
 
+## Delegated listeners
+
+A `ListenerSet` lets another team own listeners without editing the Gateway. Two
+opt-ins are needed, and forgetting either one leaves the routes attached but
+dead:
+
+1. The Gateway must accept the delegation — `gateway.allowedListeners: All`
+   (or `Same`). Empty omits the field, and no ListenerSet attaches.
+2. The delegated listener must accept the route — its own `allowedRoutes`
+   (or the one inherited from `gateway.allowedRoutesNamespaces`).
+
+```yaml
+gateway:
+  create: true
+  allowedListeners: All
+
+listenerSets:
+  - name: edge
+    parentRef: caddy # empty means gateway.name
+    hostname: edge.example.com # applied to listeners without their own
+    listeners:
+      - name: edge-http
+        port: 8099
+        protocol: HTTP
+        allowedRoutes:
+          namespaces: { from: All }
+      - name: edge-https
+        port: 9443
+        protocol: HTTPS
+        hostname: secure.example.com # overrides the set-wide hostname
+        tls:
+          mode: Terminate
+          certificateRefs:
+            - kind: Secret
+              name: edge-tls
+```
+
+The data plane Service and the container ports are derived from
+`gateway.listeners` **and** every `listenerSets[].listeners`, so a delegated
+listener gets a port without touching the data plane values.
+
+One caveat: an existing route does not re-evaluate its attachment when the
+ListenerSet it depends on changes — the route stays `NotAllowedByListeners`
+until the controller restarts. Restart the controller after editing a
+ListenerSet.
+
 ## Values
 
 `values.yaml` is the annotated menu: every key is documented in place, with the shipped
@@ -88,32 +138,34 @@ GRPCRoute, TLSRoute, TCPRoute, UDPRoute, BackendTLSPolicy), which are not chart 
 
 The table below is the quick reference.
 
-| Key                                                                                   | Default                                                                           | Description                                                                                                                |
-| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `namespace.create`                                                                    | `true`                                                                            | Create the namespace.                                                                                                      |
-| `namespace.name`                                                                      | `caddy-system`                                                                    | Namespace for everything; defaults to the release namespace.                                                               |
-| `serviceAccount.create`                                                               | `true`                                                                            | Create the controller ServiceAccount.                                                                                      |
-| `controller.enabled`                                                                  | `true`                                                                            | Install the controller (Deployment, RBAC, metrics Service).                                                                |
-| `controller.dataPlaneAccess.serviceAccount.{name,namespace}`                          | empty                                                                             | When `controller.enabled=false`, bind that ServiceAccount to a Role granting `create` on `caddy/config` in this namespace. |
-| `gatewayClass.create` / `.name`                                                       | `true` / `caddy`                                                                  | GatewayClass toggle and name.                                                                                              |
-| `leaderElection.enabled` / `.leaseName`                                               | `true` / `657d83d7.caddyserver.com`                                               | `--leader-elect` and the lease granted in the Role.                                                                        |
-| `image.registry` / `.repository` / `.tag`                                             | `ghcr.io` / `butlergroup/caddy-gateway` / `latest`                                | Controller image.                                                                                                          |
-| `certManager.*`                                                                       | `enabled: true`, `issuerName: caddy`                                              | Client certificate for the controller (CSI volume).                                                                        |
-| `metrics.enabled` / `.port`                                                           | `true` / `8080`                                                                   | Metrics Service.                                                                                                           |
-| `dataPlane.enabled`                                                                   | `true`                                                                            | Install the Caddy data plane.                                                                                              |
-| `dataPlane.name`                                                                      | `caddy`                                                                           | Name of the data plane Deployment/Service.                                                                                 |
-| `dataPlane.replicaCount` / `.strategy`                                                | `1` / `Recreate`                                                                  | `Recreate` because the listeners may use host ports.                                                                       |
-| `dataPlane.image.{registry,repository,tag}`                                           | `ghcr.io/brdelphus/caddy-waf` / `2.11.9-mirror-r1-arm64`                          | Image with caddy-l4, coraza and request-mirror.                                                                            |
-| `dataPlane.serviceAccount.{create,name}`                                              | `true` / empty (data plane name)                                                  | ServiceAccount for the pods; bound to `system:auth-delegator`.                                                             |
-| `dataPlane.podSecurityContext`                                                        | `runAsUser 1000`, `fsGroup 100`, `RuntimeDefault`, `ip_unprivileged_port_start=0` | Non-root ports 80/443 and readable CSI files (`ca.crt` is mode 0600, so the `fsGroup` matters).                            |
-| `dataPlane.admin.port` / `.rbacProxy.port`                                            | `2019` / `2021`                                                                   | Caddy admin API and the TLS proxy in front of it.                                                                          |
-| `dataPlane.admin.rbacProxy.{enabled,image,certManager,tlsSecret,authorization}`       | enabled, cert from CSI, `caddy/config`                                            | The proxy is not optional: the admin API has no authentication of its own.                                                 |
-| `service.exposure` / `.nodePorts`                                                     | `loadBalancer` / auto                                                             |
-| `gateway.create` / `.name` / `.className` / `.addresses` / `.allowedRoutesNamespaces` | `false` / `caddy` / `caddy`                                                       | Optional Gateway.                                                                                                          |
-| `gateway.listeners[]`                                                                 | two entries (`http`, `https`)                                                     | `name`, `port`, `protocol`, `hostname`, `allowedRoutes`, `tls`.                                                            |
-| `gateway.listeners[].allowedRoutes`                                                   | inherited from `gateway.allowedRoutesNamespaces`                                  |                                                                                                                            |
-| `gateway.tls.frontend.{default,perPort}`                                              | empty                                                                             | `AllowValidOnly` / `AllowInsecureFallback` for client-certificate validation.                                              |
-| `listenerSets[]` / `referenceGrants[]`                                                | empty                                                                             | Optional ListenerSet and ReferenceGrant objects.                                                                           |
+| Key                                                                                   | Default                                                                           | Description                                                                                                                      |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `namespace.create`                                                                    | `true`                                                                            | Create the namespace.                                                                                                            |
+| `namespace.name`                                                                      | `caddy-system`                                                                    | Namespace for everything; defaults to the release namespace.                                                                     |
+| `serviceAccount.create`                                                               | `true`                                                                            | Create the controller ServiceAccount.                                                                                            |
+| `controller.enabled`                                                                  | `true`                                                                            | Install the controller (Deployment, RBAC, metrics Service).                                                                      |
+| `controller.dataPlaneAccess.serviceAccount.{name,namespace}`                          | empty                                                                             | When `controller.enabled=false`, bind that ServiceAccount to a Role granting `create` on `caddy/config` in this namespace.       |
+| `gatewayClass.create` / `.name`                                                       | `true` / `caddy`                                                                  | GatewayClass toggle and name.                                                                                                    |
+| `leaderElection.enabled` / `.leaseName`                                               | `true` / `657d83d7.caddyserver.com`                                               | `--leader-elect` and the lease granted in the Role.                                                                              |
+| `image.registry` / `.repository` / `.tag`                                             | `ghcr.io` / `butlergroup/caddy-gateway` / `latest`                                | Controller image.                                                                                                                |
+| `certManager.*`                                                                       | `enabled: true`, `issuerName: caddy`                                              | Client certificate for the controller (CSI volume).                                                                              |
+| `metrics.enabled` / `.port`                                                           | `true` / `8080`                                                                   | Metrics Service.                                                                                                                 |
+| `dataPlane.enabled`                                                                   | `true`                                                                            | Install the Caddy data plane.                                                                                                    |
+| `dataPlane.name`                                                                      | `caddy`                                                                           | Name of the data plane Deployment/Service.                                                                                       |
+| `dataPlane.replicaCount` / `.strategy`                                                | `1` / `Recreate`                                                                  | `Recreate` because the listeners may use host ports.                                                                             |
+| `dataPlane.image.{registry,repository,tag}`                                           | `ghcr.io/brdelphus/caddy-waf` / `2.11.9-mirror-r1-arm64`                          | Image with caddy-l4, coraza and request-mirror.                                                                                  |
+| `dataPlane.serviceAccount.{create,name}`                                              | `true` / empty (data plane name)                                                  | ServiceAccount for the pods; bound to `system:auth-delegator`.                                                                   |
+| `dataPlane.podSecurityContext`                                                        | `runAsUser 1000`, `fsGroup 100`, `RuntimeDefault`, `ip_unprivileged_port_start=0` | Non-root ports 80/443 and readable CSI files (`ca.crt` is mode 0600, so the `fsGroup` matters).                                  |
+| `dataPlane.admin.port` / `.rbacProxy.port`                                            | `2019` / `2021`                                                                   | Caddy admin API and the TLS proxy in front of it.                                                                                |
+| `dataPlane.admin.rbacProxy.{enabled,image,certManager,tlsSecret,authorization}`       | enabled, cert from CSI, `caddy/config`                                            | The proxy is not optional: the admin API has no authentication of its own.                                                       |
+| `service.exposure` / `.nodePorts`                                                     | `loadBalancer` / auto                                                             | How clients reach the data plane: `loadBalancer`, `nodePort`, `clusterIP` or `hostPort`.                                         |
+| `gateway.create` / `.name` / `.className` / `.addresses` / `.allowedRoutesNamespaces` | `false` / `caddy` / `caddy`                                                       | Optional Gateway.                                                                                                                |
+| `gateway.listeners[]`                                                                 | two entries (`http`, `https`)                                                     | `name`, `port`, `protocol`, `hostname`, `allowedRoutes`, `tls`.                                                                  |
+| `gateway.listeners[].allowedRoutes`                                                   | inherited from `gateway.allowedRoutesNamespaces`                                  | Which namespaces may attach routes to this listener.                                                                             |
+| `gateway.allowedListeners`                                                            | empty                                                                             | `All` / `Same` / empty: whether a ListenerSet may attach to this Gateway.                                                        |
+| `gateway.tls.frontend.{default,perPort}`                                              | empty                                                                             | `AllowValidOnly` / `AllowInsecureFallback` for client-certificate validation.                                                    |
+| `listenerSets[]`                                                                      | empty                                                                             | `name`, `parentRef`, set-wide `hostname`, and `listeners[]` with `name`, `port`, `protocol`, `hostname`, `allowedRoutes`, `tls`. |
+| `referenceGrants[]`                                                                   | empty                                                                             | Optional ReferenceGrant objects.                                                                                                 |
 
 `service.exposure` decides how clients reach the data plane: `loadBalancer`
 (Service type LoadBalancer), `nodePort` (Service type NodePort, `service.nodePorts`
@@ -129,8 +181,10 @@ pod in `ImagePullBackOff`.
 
 ## Verified
 
-`helm lint` and `helm template` are clean. The chart was installed on a k3s ARM
-cluster (`chart-lab`, controller disabled, data plane only): pod `2/2 Running`,
-certificate issued by the CA issuer, `Gateway` `Programmed=True`, and
-`curl`/`wget` through the Service returned `200 OK` from the routed backend on
-both port 80 (HTTP) and 443 (HTTPS, terminated with the referenced Secret).
+`helm lint` and `helm template` are clean. The chart was installed twice in a
+lab: controller plus data plane with a Gateway, and data plane alone in a second
+namespace programmed by a controller installed elsewhere. In both cases the pod
+reached `2/2 Running`, the client certificate was issued by the referenced
+issuer, the Gateway reported `Programmed=True`, and requests through the Service
+returned `200 OK` on the plain HTTP listener and on the TLS listener terminated
+with the referenced Secret.
