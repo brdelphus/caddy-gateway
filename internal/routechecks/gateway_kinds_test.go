@@ -77,8 +77,6 @@ func kindsGateway() *gatewayv1.Gateway {
 	}
 }
 
-func ptr[T any](v T) *T { return &v }
-
 // TestCheckGatewayRouteKindAllowedListenerScope covers a restriction declared
 // on one listener leaking to the whole Gateway: an HTTPRoute attaching to the
 // plain "http" listener used to be rejected because another listener only

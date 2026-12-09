@@ -104,6 +104,12 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 			// built further down rather than in a rewrite in the filter chain.
 			var backendHostRewrite string
 			ruleHandlers := []caddyhttp.Handler{}
+
+			// A rule that proxies to a streaming backend (h2c gRPC or
+			// WebSocket) is never wrapped by the WAF: the Coraza middleware
+			// buffers the response, so the 101 of an upgrade never reaches the
+			// client and gRPC clients time out waiting for the trailer.
+			streaming := i.ruleUsesStreamingBackend(hr, rule)
 			for _, f := range rule.Filters {
 				var handler caddyhttp.Handler
 				switch f.Type {
@@ -642,6 +648,12 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 				}
 			}
 
+			// The WAF goes first in the chain so Coraza sees the request before
+			// any rewrite, header or proxy handler touches it.
+			if i.WAF != nil && !streaming {
+				ruleHandlers = append([]caddyhttp.Handler{i.WAF}, ruleHandlers...)
+			}
+
 			// A CORS filter needs routes of its own: the preflight answer must
 			// not reach the backend, and the response headers only apply to
 			// allowed origins. Both cases live in a subroute.
@@ -900,6 +912,36 @@ func routeMatchesHost(route caddyhttp.Route) bool {
 	for _, set := range route.MatcherSets {
 		if len(set.Host) > 0 {
 			return true
+		}
+	}
+	return false
+}
+
+// ruleUsesStreamingBackend reports whether any backend of the rule declares a
+// streaming protocol (WebSocket or cleartext gRPC) through appProtocol. Those
+// rules must not be wrapped by the WAF.
+func (i *Input) ruleUsesStreamingBackend(hr gatewayv1.HTTPRoute, rule gatewayv1.HTTPRouteRule) bool {
+	for _, bf := range rule.BackendRefs {
+		if bf.Kind != nil && string(*bf.Kind) != "Service" {
+			continue
+		}
+		namespace := string(gateway.NamespaceDerefOr(bf.Namespace, hr.Namespace))
+		for _, svc := range i.Services {
+			if svc.Namespace != namespace || svc.Name != string(bf.Name) {
+				continue
+			}
+			for _, port := range svc.Spec.Ports {
+				if bf.Port != nil && port.Port != int32(*bf.Port) {
+					continue
+				}
+				if port.AppProtocol == nil {
+					continue
+				}
+				switch *port.AppProtocol {
+				case "kubernetes.io/ws", "kubernetes.io/h2c":
+					return true
+				}
+			}
 		}
 	}
 	return false

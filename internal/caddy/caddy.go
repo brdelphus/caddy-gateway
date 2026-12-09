@@ -62,6 +62,9 @@ type Input struct {
 	// ListenerSets are the sets attached to this Gateway (see allowedListeners);
 	// their listeners are programmed alongside the Gateway's own.
 	ListenerSets []gatewayv1.ListenerSet
+	// WAF, when set, is prepended to every HTTP route so the Coraza module
+	// inspects the request before any proxy or rewrite handler runs.
+	WAF *WAF
 
 	Services []corev1.Service
 

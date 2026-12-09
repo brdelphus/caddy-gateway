@@ -247,10 +247,11 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 			message = "Unable to get GatewayClass"
 		}
 		meta.SetStatusCondition(&gw.Status.Conditions, metav1.Condition{
-			Type:    string(gatewayv1.GatewayConditionAccepted),
-			Status:  metav1.ConditionFalse,
-			Reason:  string(gatewayv1.GatewayReasonInvalid),
-			Message: message,
+			ObservedGeneration: gw.Generation,
+			Type:               string(gatewayv1.GatewayConditionAccepted),
+			Status:             metav1.ConditionFalse,
+			Reason:             string(gatewayv1.GatewayReasonInvalid),
+			Message:            message,
 		})
 		return r.handleReconcileErrorWithStatus(ctx, err, original, gw)
 	}
@@ -320,10 +321,11 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 
 	// TODO: https://github.com/cilium/cilium/blob/main/operator/pkg/gateway-api/gateway_reconcile.go#L355
 	meta.SetStatusCondition(&gw.Status.Conditions, metav1.Condition{
-		Type:    string(gatewayv1.GatewayConditionAccepted),
-		Status:  metav1.ConditionTrue,
-		Reason:  string(gatewayv1.GatewayReasonAccepted),
-		Message: "Gateway scheduled",
+		ObservedGeneration: gw.Generation,
+		Type:               string(gatewayv1.GatewayConditionAccepted),
+		Status:             metav1.ConditionTrue,
+		Reason:             string(gatewayv1.GatewayReasonAccepted),
+		Message:            "Gateway scheduled",
 	})
 	//meta.SetStatusCondition(&gw.Status.Conditions, metav1.Condition{
 	//	Type:   string(gatewayv1.GatewayConditionAccepted),
@@ -376,6 +378,8 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		Services: serviceList.Items,
 
 		Client: r.Client,
+
+		WAF: wafFromGateway(original),
 	}
 	b, err := i.Config()
 	if err != nil {
@@ -476,10 +480,11 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	if reason, err := r.setAddressStatus(ctx, gw); err != nil {
 		log.Error(err, "Address is not ready")
 		meta.SetStatusCondition(&gw.Status.Conditions, metav1.Condition{
-			Type:    string(gatewayv1.GatewayConditionProgrammed),
-			Status:  metav1.ConditionFalse,
-			Reason:  string(reason),
-			Message: "Address is not ready",
+			ObservedGeneration: gw.Generation,
+			Type:               string(gatewayv1.GatewayConditionProgrammed),
+			Status:             metav1.ConditionFalse,
+			Reason:             string(reason),
+			Message:            "Address is not ready",
 		})
 		setListenerStatus(metav1.Condition{
 			Status:  metav1.ConditionFalse,
@@ -489,10 +494,11 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		return r.handleReconcileErrorWithStatus(ctx, err, original, gw)
 	}
 	meta.SetStatusCondition(&gw.Status.Conditions, metav1.Condition{
-		Type:    string(gatewayv1.GatewayConditionProgrammed),
-		Status:  metav1.ConditionTrue,
-		Reason:  string(gatewayv1.GatewayReasonProgrammed),
-		Message: "Gateway has been programmed",
+		ObservedGeneration: gw.Generation,
+		Type:               string(gatewayv1.GatewayConditionProgrammed),
+		Status:             metav1.ConditionTrue,
+		Reason:             string(gatewayv1.GatewayReasonProgrammed),
+		Message:            "Gateway has been programmed",
 	})
 	setListenerStatus(metav1.Condition{
 		Status:  metav1.ConditionTrue,
@@ -910,4 +916,20 @@ func (r *GatewayReconciler) filterUDPRoutesByGateway(ctx context.Context, gw *ga
 
 func (r *GatewayReconciler) usedInGateway(obj client.Object) bool {
 	return len(getGatewaysForSecret(context.Background(), r.Client, obj)) > 0
+}
+
+// wafAnnotation enables the Coraza WAF on every HTTP route of a Gateway.
+const wafAnnotation = "gateway.caddyserver.com/waf"
+
+// wafFromGateway returns the WAF config when the Gateway opts in through the
+// annotation. The data plane image must be built with coraza-caddy, otherwise
+// loading the config fails and the Caddy instance keeps the previous config.
+func wafFromGateway(gw *gatewayv1.Gateway) *caddy.WAF {
+	if gw == nil {
+		return nil
+	}
+	if v, ok := gw.Annotations[wafAnnotation]; !ok || v == "false" {
+		return nil
+	}
+	return caddy.NewWAF()
 }
