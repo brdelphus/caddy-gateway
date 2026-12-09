@@ -512,7 +512,7 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 
 func (r *GatewayReconciler) getService(ctx context.Context, gw *gatewayv1.Gateway) (*corev1.Service, error) {
 	svcList := &corev1.ServiceList{}
-	if err := r.Client.List(ctx, svcList, client.MatchingLabels{
+	if err := r.Client.List(ctx, svcList, client.InNamespace(gw.Namespace), client.MatchingLabels{
 		owningGatewayLabel: gw.Name,
 	}); err != nil {
 		return nil, err
@@ -525,7 +525,7 @@ func (r *GatewayReconciler) getService(ctx context.Context, gw *gatewayv1.Gatewa
 
 func (r *GatewayReconciler) getEndpointSlice(ctx context.Context, gw *gatewayv1.Gateway) (*discoveryv1.EndpointSlice, error) {
 	epsList := &discoveryv1.EndpointSliceList{}
-	if err := r.Client.List(ctx, epsList, client.MatchingLabels{
+	if err := r.Client.List(ctx, epsList, client.InNamespace(gw.Namespace), client.MatchingLabels{
 		owningGatewayLabel: gw.Name,
 	}); err != nil {
 		return nil, err
@@ -542,7 +542,7 @@ func GatewayAddressTypePtr(addr gatewayv1.AddressType) *gatewayv1.AddressType {
 
 func (r *GatewayReconciler) setAddressStatus(ctx context.Context, gw *gatewayv1.Gateway) (gatewayv1.GatewayConditionReason, error) {
 	svcList := &corev1.ServiceList{}
-	if err := r.Client.List(ctx, svcList, client.MatchingLabels{
+	if err := r.Client.List(ctx, svcList, client.InNamespace(gw.Namespace), client.MatchingLabels{
 		owningGatewayLabel: gw.Name,
 	}); err != nil {
 		return gatewayv1.GatewayReasonNoResources, err
