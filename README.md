@@ -117,7 +117,7 @@ Requires Gateway API v1.5.1 CRDs to be installed on your cluster (some experimen
 
 ### Resource Support
 
-Support for missing resources is planned but not yet implemented.
+These are the Gateway API resources the controller reconciles and reports status on.
 
 - [x] [GatewayClass](https://gateway-api.sigs.k8s.io/references/spec/#gatewayclass)
 - [x] [Gateway](https://gateway-api.sigs.k8s.io/references/spec/#gateway)
@@ -136,6 +136,59 @@ set the controller keeps running but the routes and policies simply do not exist
 
 The [Ingress](https://kubernetes.io/docs/concepts/services-networking/ingress/) resource is not
 supported and support is not planned, sorry.
+
+### Feature Support
+
+The controller reports every feature it programs in `GatewayClass.status.supportedFeatures`; that is
+the list conformance tooling reads. Names follow the
+[Gateway API feature list](https://gateway-api.sigs.k8s.io/docs/conformance/).
+
+**Gateway**
+
+- `Gateway`, `GatewayPort8080`, `GatewayStaticAddresses`, `GatewayAddressEmpty`,
+  `GatewayHTTPListenerIsolation`
+- `GatewayFrontendClientCertificateValidation`,
+  `GatewayFrontendClientCertificateValidationInsecureFallback`
+
+**HTTPRoute**
+
+- `HTTPRoute`, `HTTPRouteMethodMatching`, `HTTPRouteQueryParamMatching`,
+  `HTTPRouteNamedRouteRule`, `HTTPRouteParentRefPort`
+- `HTTPRouteHostRewrite`, `HTTPRoutePathRewrite`, `HTTPRoutePathRedirect`,
+  `HTTPRoutePortRedirect`, `HTTPRouteSchemeRedirect`, `HTTPRoute303RedirectStatusCode`,
+  `HTTPRoute307RedirectStatusCode`, `HTTPRoute308RedirectStatusCode`
+- `HTTPRouteResponseHeaderModification`, `HTTPRouteBackendRequestHeaderModification`,
+  `HTTPRouteCORS`, `HTTPRouteRequestMirror`
+- `HTTPRouteRetry`, `HTTPRouteRetryConnectionError`, `HTTPRouteBackendTimeout`
+- `HTTPRouteBackendProtocolH2C`, `HTTPRouteBackendProtocolWebSocket`
+
+**GRPCRoute** - `GRPCRoute`, `GRPCRouteNamedRouteRule`
+
+**TLSRoute** - `TLSRoute`, `TLSRouteModeTerminate`, `TLSRouteModeMixed`
+
+**TCPRoute** - `TCPRoute`
+
+**UDPRoute** - `UDPRoute`
+
+**BackendTLSPolicy** - `BackendTLSPolicy`
+
+**ListenerSet** - `ListenerSet`
+
+**ReferenceGrant** - `ReferenceGrant`
+
+#### Not advertised
+
+Advertised features are only listed once the behaviour is programmed and tested, so these stay off
+the list until they work:
+
+- `HTTPRouteRequestTimeout` - Caddy has no per-route total request deadline
+- `HTTPRouteRequestMultipleMirrors`, `HTTPRouteRequestPercentageMirror`
+- `HTTPRouteDestinationPortMatching`, `GatewayInfrastructurePropagation`
+- `Mesh`, `MeshClusterIPMatching`, `MeshConsumerRoute` - the controller is not a mesh
+
+A route that asks for something the controller cannot express is rejected with a status condition
+instead of being programmed partially, so unsupported features show up on the resource rather than
+as missing traffic.
 
 ## Installation
 
