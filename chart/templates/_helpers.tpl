@@ -101,6 +101,7 @@ the listener name so the controller can map it back.
 {{- toYaml .Values.service.ports -}}
 {{- else -}}
 {{- $ports := list -}}
+{{- $seen := dict -}}
 {{- range .Values.gateway.listeners }}
 {{- $protocol := "TCP" -}}
 {{- $appProtocol := "tcp" -}}
@@ -108,12 +109,36 @@ the listener name so the controller can map it back.
 {{- if eq (upper .protocol) "HTTP" }}{{ $appProtocol = "http" }}{{ end -}}
 {{- if eq (upper .protocol) "HTTPS" }}{{ $appProtocol = "https" }}{{ end -}}
 {{- if eq (upper .protocol) "TLS" }}{{ $appProtocol = "tls" }}{{ end -}}
+{{- /* Two listeners may share a port (TLSRouteModeMixed: Terminate + Passthrough
+       on 8443), and a Service cannot carry two entries for the same port/protocol. */ -}}
+{{- $key := printf "%d/%s" (int .port) $protocol -}}
+{{- if not (hasKey $seen $key) -}}
+{{- $_ := set $seen $key .name -}}
 {{- $ports = append $ports (printf "- name: %s\n  port: %d\n  targetPort: %d\n  protocol: %s\n  appProtocol: %s" .name (int .port) (int .port) $protocol $appProtocol) -}}
+{{- end -}}
 {{- end -}}
 {{- join "\n" $ports -}}
 {{- end -}}
-{{- end -}}
+{{- end }}
 
+{{/*
+Container ports for the Caddy container: one entry per listener, deduplicated on
+port/protocol because two listeners can share a port (TLSRouteModeMixed).
+*/}}
+{{- define "caddy-gateway.listenerPorts" -}}
+{{- $out := list -}}
+{{- $seen := dict -}}
+{{- range .Values.gateway.listeners }}
+{{- $protocol := "TCP" -}}
+{{- if eq (upper .protocol) "UDP" }}{{ $protocol = "UDP" }}{{ end -}}
+{{- $key := printf "%d/%s" (int .port) $protocol -}}
+{{- if not (hasKey $seen $key) -}}
+{{- $_ := set $seen $key .name -}}
+{{- $out = append $out (printf "- name: %s\n  containerPort: %d\n  protocol: %s%s" .name (int .port) $protocol (ternary (printf "\n  hostPort: %d" (int .port)) "" (and $.Values.dataPlane.hostPorts.enabled (eq (toString $.Values.dataPlane.hostPorts.enabled) "true")))) -}}
+{{- end -}}
+{{- end -}}
+{{- join "\n" $out -}}
+{{- end }}
 {{/*
 ServiceAccount used by the data plane pods. Falls back to the data plane name.
 */}}

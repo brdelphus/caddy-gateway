@@ -31,6 +31,28 @@ spec:
   {{- if .Values.gateway.tls.frontend }}
   tls:
     frontend:
-      {{- toYaml .Values.gateway.tls.frontend | nindent 6 }}
+      {{- with .Values.gateway.tls.frontend.default }}
+      default:
+        {{- toYaml . | nindent 8 }}
+      {{- else }}
+      # The CRD requires `default` whenever `frontend` is present.
+      default: {}
+      {{- end }}
+      {{- with .Values.gateway.tls.frontend.perPort }}
+      # The CRD nests the client-certificate settings under perPort[].tls.validation
+      perPort:
+        {{- range . }}
+        - port: {{ .port }}
+          tls:
+            validation:
+              {{- with .mode }}
+              mode: {{ . }}
+              {{- end }}
+              {{- with .caCertificateRefs }}
+              caCertificateRefs:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
+        {{- end }}
+      {{- end }}
   {{- end }}
 {{- end }}

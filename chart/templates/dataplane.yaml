@@ -106,18 +106,7 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           ports:
-            {{- range .Values.gateway.listeners }}
-            - name: {{ .name }}
-              containerPort: {{ .port }}
-              {{- if eq (upper .protocol) "UDP" }}
-              protocol: UDP
-              {{- else }}
-              protocol: TCP
-              {{- end }}
-              {{- if $.Values.dataPlane.hostPorts.enabled }}
-              hostPort: {{ .port }}
-              {{- end }}
-            {{- end }}
+            {{- include "caddy-gateway.listenerPorts" . | nindent 12 }}
             - name: caddy-admin
               containerPort: {{ .Values.dataPlane.admin.port }}
               protocol: TCP
