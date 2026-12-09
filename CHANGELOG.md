@@ -1,3 +1,58 @@
+## Unreleased
+
+#### New Features
+
+- Implement `GRPCRoute`, including `h2c` on a cleartext listener carrying gRPC routes
+- Program the CORS filter
+- Program the `RequestMirror` filter
+- Program per-`backendRef` request header modification
+- Program frontend client certificate validation (mTLS), including `AllowInsecureFallback`
+- Terminate TLS on `TLSRoute` listeners and support `Terminate`/`Passthrough` listeners sharing a port
+- Attach `ListenerSet` resources to the Gateway listeners, honouring `ReferenceGrant`
+- Advertise `BackendTLSPolicy`, `TCPRoute`, `GRPCRouteNamedRouteRule` and `HTTPRouteNamedRouteRule` in `GatewayClass.status.supportedFeatures`
+- Program `303`, `307` and `308` redirect status codes, rejecting the codes Caddy cannot express
+- Program rule timeouts and retries, rejecting the values Caddy cannot express
+- Program `URLRewrite.Hostname` and advertise port-based features
+- Honour `Gateway.spec.addresses` and allow an empty address list
+- Report per-listener status in `Gateway.status.listeners`
+- Pool route backends and honour Gateway API traffic weights
+- Map listener TLS options onto the Caddy connection policy
+- Refresh the `GatewayClass` status when the supported feature list changes
+- Ship a Helm chart that installs the controller and, optionally, the Caddy data plane
+
+#### Improvements
+
+- Advertise the features the controller actually implements instead of a static list
+- Derive the data plane Deployment and Service ports from `gateway.listeners`
+- CI: report coverage from a single job, ending the Coveralls parallel-build race
+- CI: still close the Coveralls build when a matrix job is cancelled
+- CI: drop the macOS runner from the test matrix of this fork
+- CI: stop yamlfmt from parsing Helm templates
+
+#### Fixes
+
+- Program query parameter matches instead of dropping them
+- Honour header matches on HTTPRoute rules
+- Keep `requestRedirect.port` instead of overwriting it with the listener port
+- Implement `ReplacePrefixMatch` for `URLRewrite` and `RequestRedirect`
+- Keep a single slash when the path prefix is replaced by the root
+- Program HTTPRoute retry codes as a CEL `retry_match`
+- Keep same-port listeners isolated by ordering the host matches first
+- Intersect route hostnames with the listener hostname and only accept the ones the listener allows
+- Keep one TLS connection policy per listener so its options apply
+- Terminate TLS on listeners that have no hostname
+- Reject routes that use filters the controller cannot program
+- Mark the Gateway not programmed when the config cannot be generated, publishing the listener status anyway
+- Drop parent status for parentRefs the route no longer has
+- Enforce ReferenceGrant for cross-namespace backends
+- Initialise the header operation maps before adding headers
+- Match the Gateway API CRDs on any served version
+- Chart: make the data plane programmable - serving certificate for kube-rbac-proxy, `fsGroup` for the CSI volume, `system:auth-delegator` binding and unprivileged ports
+- Chart: accept a port shared by two listeners and the real `Gateway.spec.tls.frontend` schema
+- Example: use the published Caddy image with an explicit argv, issue the CA certificate in `caddy-system` and grant the controller access to the CRDs and the EndpointSlices
+
+---
+
 ## Caddy Gateway API & Helm Chart Version v0.2.74 (12-08-2026)
 
 #### New Features
