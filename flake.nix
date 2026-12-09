@@ -85,6 +85,9 @@
             # Enable yamlfmt, a YAML formatter.
             yamlfmt = {
               enable = true;
+              # Helm templates are Go templates, not YAML: yamlfmt aborts on the
+              # first {{- if }} with "did not find expected node content".
+              excludes = ["chart/templates/*.yaml"];
               settings.formatter = {
                 type = "basic";
                 retain_line_breaks_single = true;
