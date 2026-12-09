@@ -4,10 +4,14 @@
 package caddy
 
 import (
+	"context"
+	"encoding/json"
 	"net"
 	"strconv"
 
 	gateway "github.com/butlergroup/caddy-gateway/internal"
+	caddyv2 "github.com/butlergroup/caddy-gateway/internal/caddyv2"
+	"github.com/butlergroup/caddy-gateway/internal/caddyv2/caddytls"
 	"github.com/butlergroup/caddy-gateway/internal/layer4"
 	"github.com/butlergroup/caddy-gateway/internal/layer4/l4proxy"
 	"github.com/butlergroup/caddy-gateway/internal/layer4/l4tls"
@@ -15,9 +19,62 @@ import (
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 )
 
-// getTLSServer .
-// TODO: document
+// tlsTerminates reports whether the listener terminates TLS on the gateway
+// instead of passing the handshake through to the backend.
+func tlsTerminates(l gatewayv1.Listener) bool {
+	if l.Protocol != gatewayv1.TLSProtocolType || l.TLS == nil || l.TLS.Mode == nil {
+		return false
+	}
+	return *l.TLS.Mode == gatewayv1.TLSModeTerminate
+}
+
+// tlsConnectionPolicies builds the connection policy a terminating listener
+// needs: it narrows the handshake to the listener hostname and loads the
+// listener certificates into the global store, because a layer 4 route has no
+// per-route certificate store of its own.
+func (i *Input) tlsConnectionPolicies(l gatewayv1.Listener) (caddytls.ConnectionPolicies, error) {
+	policy := &caddytls.ConnectionPolicy{}
+	if l.Hostname != nil && *l.Hostname != "" {
+		snis, err := json.Marshal([]string{string(*l.Hostname)})
+		if err != nil {
+			return nil, err
+		}
+		policy.Matchers = caddyv2.ModuleMap{"sni": snis}
+	}
+	if err := applyTLSOptions(policy, l.TLS.Options); err != nil {
+		return nil, err
+	}
+
+	for _, ref := range l.TLS.CertificateRefs {
+		pair, err := i.getCertKeyPEMPair(context.Background(), ref)
+		if err != nil {
+			return nil, err
+		}
+		// Ignore empty certificate pairs.
+		if pair.CertificatePEM == "" || pair.KeyPEM == "" {
+			continue
+		}
+		i.loadPems = append(i.loadPems, pair)
+	}
+	return caddytls.ConnectionPolicies{policy}, nil
+}
+
+// getTLSServer programs the layer 4 server for a TLS listener. A listener in
+// `Passthrough` mode proxies the encrypted stream untouched; a listener in
+// `Terminate` mode decrypts it and proxies the cleartext. Both can share a port
+// (mixed mode), which is why the routes are accumulated on the same server.
 func (i *Input) getTLSServer(s *layer4.Server, l gatewayv1.Listener) (*layer4.Server, error) {
+	terminate := tlsTerminates(l)
+
+	var policies caddytls.ConnectionPolicies
+	if terminate {
+		var err error
+		policies, err = i.tlsConnectionPolicies(l)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	routes := []*layer4.Route{}
 	for _, tr := range i.TLSRoutes {
 		if !isRouteForListener(i.Gateway, l, tr.Namespace, tr.Status.RouteStatus) {
@@ -43,9 +100,9 @@ func (i *Input) getTLSServer(s *layer4.Server, l gatewayv1.Listener) (*layer4.Se
 		}
 
 		var handlers []layer4.Handler
-		if l.TLS == nil || l.TLS.Mode == nil || *l.TLS.Mode == gatewayv1.TLSModeTerminate {
-			// Add a TLS handler to terminate TLS.
-			handlers = []layer4.Handler{&l4tls.Handler{}}
+		if terminate {
+			// Add a TLS handler to terminate TLS, using the listener policy.
+			handlers = []layer4.Handler{&l4tls.Handler{ConnectionPolicies: policies}}
 		}
 
 		for _, rule := range tr.Spec.Rules {

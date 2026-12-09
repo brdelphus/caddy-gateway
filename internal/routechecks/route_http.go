@@ -120,6 +120,8 @@ func (h *HTTPRouteInput) GetGateway(parent gatewayv1.ParentReference) (*gatewayv
 		return nil, fmt.Errorf("gateway %q (%q) does not exist: %w", parent.Name, ns, err)
 	}
 
+	attachListenerSets(h.Ctx, h.Client, gw)
+
 	h.gateways[parent] = gw
 	return gw, nil
 }
@@ -127,6 +129,16 @@ func (h *HTTPRouteInput) GetGateway(parent gatewayv1.ParentReference) (*gatewayv
 // HTTPRouteRule is used to implement the GenericRule interface for TLSRoute
 type HTTPRouteRule struct {
 	Rule gatewayv1.HTTPRouteRule
+}
+
+// GetUnsupportedOptions implements UnsupportedOptionsRule.
+func (t *HTTPRouteRule) GetUnsupportedOptions() []string {
+	return unsupportedHTTPRouteOptions(t.Rule)
+}
+
+// GetUnsupportedFilters implements UnsupportedFiltersRule.
+func (t *HTTPRouteRule) GetUnsupportedFilters() []string {
+	return unsupportedHTTPRouteFilters(t.Rule.Filters)
 }
 
 func (t *HTTPRouteRule) GetBackendRefs() []gatewayv1.BackendRef {

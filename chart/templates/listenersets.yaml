@@ -1,0 +1,20 @@
+{{- range .Values.listenerSets }}
+---
+apiVersion: gateway.networking.x-k8s.io/v1alpha1
+kind: ListenerSet
+metadata:
+  name: {{ .name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "caddy-gateway.dataPlaneLabels" $ | nindent 4 }}
+spec:
+  parentRef:
+    group: gateway.networking.k8s.io
+    kind: Gateway
+    name: {{ default $.Values.gateway.name .parentRef }}
+  {{- with .hostname }}
+  hostname: {{ . }}
+  {{- end }}
+  listeners:
+    {{- toYaml .listeners | nindent 4 }}
+{{- end }}

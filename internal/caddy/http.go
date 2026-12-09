@@ -8,11 +8,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"net"
 	"net/http"
 	"net/textproto"
 	"strconv"
 	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
@@ -44,18 +46,27 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 		matchers := []caddyhttp.Match{}
 		handlers := []caddyhttp.Handler{}
 
-		// Match hostnames if any are specified.
-		if len(hr.Spec.Hostnames) > 0 {
-			// TODO: validate hostnames against listener hostnames, including
-			// a prefix match for wildcards.
-			//
-			// See godoc for HTTPRoute.Spec.Hostnames for more details.
+		// Match hostnames. A route inherits the listener hostname, so what gets
+		// programmed is the intersection between the two (a route with no
+		// hostnames on a listener with one must not answer for other hosts, and
+		// a wildcard listener narrows a route to the wildcard's namespace).
+		// ref; https://gateway-api.sigs.k8s.io/references/spec/#gateway.networking.k8s.io/v1.HTTPRouteSpec
+		var listenerHostname *string
+		if hostname != "" {
+			listenerHostname = &hostname
+		}
+		hosts := gateway.ComputeHosts(hostnamesToStrings(hr.Spec.Hostnames), listenerHostname)
+		if len(hosts) == 0 {
+			// The route hostnames do not intersect the listener hostname, so
+			// this route is not for this listener.
+			continue
+		}
+		// "*" means "any host", which is what an absent host matcher does.
+		if !(len(hosts) == 1 && hosts[0] == "*") {
 			matcher := caddyhttp.Match{
-				Host: make(caddyhttp.MatchHost, len(hr.Spec.Hostnames)),
+				Host: make(caddyhttp.MatchHost, len(hosts)),
 			}
-			for i, h := range hr.Spec.Hostnames {
-				matcher.Host[i] = string(h)
-			}
+			copy(matcher.Host, hosts)
 			matchers = append(matchers, matcher)
 		}
 
@@ -86,6 +97,11 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 				}
 			}
 
+			// Hostname rewrites are applied to the upstream request, not to the
+			// matcher: the Gateway API says URLRewrite.Hostname replaces the Host
+			// header when forwarding, so it belongs in the reverse_proxy handler
+			// built further down rather than in a rewrite in the filter chain.
+			var backendHostRewrite string
 			ruleHandlers := []caddyhttp.Handler{}
 			for _, f := range rule.Filters {
 				var handler caddyhttp.Handler
@@ -96,6 +112,7 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 						break
 					}
 					handler = headers.Handler{
+						Handler: "headers",
 						Request: getHeaderReplacements(v.Add, v.Set, v.Remove),
 					}
 				case gatewayv1.HTTPRouteFilterResponseHeaderModifier:
@@ -104,6 +121,7 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 						break
 					}
 					handler = headers.Handler{
+						Handler: "headers",
 						Response: &headers.RespHeaderOps{
 							HeaderOps: getHeaderReplacements(v.Add, v.Set, v.Remove),
 						},
@@ -114,6 +132,10 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 						break
 					}
 					var location strings.Builder
+					// Set when the redirect replaces a matched path prefix:
+					// the request path has to be stripped before the response
+					// is written for {http.request.uri} to be correct.
+					var redirectStripPrefix string
 
 					// Get the port, if it is not explicitly set, it will be
 					// inferred via the scheme or gateway listener later.
@@ -151,9 +173,13 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 						// add the port to the Location header.
 						scheme = "{http.request.scheme}"
 
-						// If redirect scheme is empty, the redirect port MUST be the Gateway
-						// Listener port.
-						port = int(l.Port)
+						// If redirect scheme is empty *and* no port was asked for,
+						// the redirect port MUST be the Gateway Listener port.
+						// An explicit `requestRedirect.port` outranks it: it is the
+						// whole point of a port redirect.
+						if port == 0 {
+							port = int(l.Port)
+						}
 					}
 
 					var hostname string
@@ -193,7 +219,30 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 							}
 							location.WriteString(path)
 						case gatewayv1.PrefixMatchHTTPPathModifier:
-							// TODO: implement
+							if p.ReplacePrefixMatch == nil {
+								break
+							}
+							// The Location has to carry the path *after* the
+							// matched prefix. Caddy placeholders cannot replace a
+							// prefix, so the request path is stripped right
+							// before the response is written and
+							// {http.request.uri} supplies what is left.
+							redirectStripPrefix = matchedPathPrefix(matcher)
+							replacement := *p.ReplacePrefixMatch
+							if replacement != "/" && strings.HasSuffix(replacement, "/") {
+								replacement = strings.TrimSuffix(replacement, "/")
+							}
+							if !strings.HasPrefix(replacement, "/") {
+								replacement = "/" + replacement
+							}
+							if replacement == "/" {
+								// Nothing to prepend, the stripped path is the
+								// whole Location path.
+								location.WriteString("{http.request.uri}")
+								break
+							}
+							location.WriteString(replacement)
+							location.WriteString("{http.request.uri}")
 						}
 					} else {
 						// Keep the path the same (this is a Caddy placeholder).
@@ -205,11 +254,25 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 						statusCode = *v.StatusCode
 					}
 					// handler was previously a subroute here
-					handler = &caddyhttp.StaticResponse{
+					redirect := &caddyhttp.StaticResponse{
 						Headers: http.Header{
 							textproto.CanonicalMIMEHeaderKey("Location"): {location.String()},
 						},
 						StatusCode: caddyhttp.WeakString(strconv.Itoa(statusCode)),
+					}
+					if redirectStripPrefix != "" && redirectStripPrefix != "/" {
+						// Rewrite the path, then answer: the placeholder in the
+						// Location is rendered from the stripped request.
+						handler = &caddyhttp.Subroute{
+							Routes: []caddyhttp.Route{{
+								Handlers: []caddyhttp.Handler{
+									&rewrite.Rewrite{StripPathPrefix: redirectStripPrefix},
+									redirect,
+								},
+							}},
+						}
+					} else {
+						handler = redirect
 					}
 
 					// TODO: this is what caddy does for a `redir` directive,
@@ -228,7 +291,7 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 					// actions.
 					rw := &rewrite.Rewrite{}
 					if v.Hostname != nil {
-						// TODO: implement
+						backendHostRewrite = string(*v.Hostname)
 					}
 					if v.Path != nil {
 						p := v.Path
@@ -242,45 +305,78 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 							if p.ReplacePrefixMatch == nil {
 								break
 							}
-							// TODO: try not to explode while implementing
-							// ref; https://gateway-api.sigs.k8s.io/guides/http-redirect-rewrite/?h=replacepre#rewrites
-							//
-							// I'm unsure how to map this to Caddy as it seems like
-							// we need to know the request path in order to replace the prefix.
-							// ref; https://caddyserver.com/docs/caddyfile/directives/uri#examples
-							//
-							// We may be able to take advantage of URI placeholders.
-							// ref; https://caddyserver.com/docs/json/apps/http/#docs
-
 							replacement := *p.ReplacePrefixMatch
-
-							// Caddy-specific: if the replacement is `/`, use the
-							// pre-existing strip_path_prefix option.
-							if replacement == "/" && len(matcher.Path) > 0 {
-								path := matcher.Path[0]
-								path = strings.TrimSuffix(path, "*")
-								rw.StripPathPrefix = path
+							if !strings.HasPrefix(replacement, "/") {
+								replacement = "/" + replacement
 							}
-
-							//rw.URISubstring = []rewrite.SubstrReplacer{
-							//	{
-							//		Find: "",
-							//		Replace: *p.ReplacePrefixMatch,
-							//	},
-							//}
+							prefix := matchedPathPrefix(matcher)
+							// The replacement is prepended to whatever path is
+							// left, so a trailing slash in it would produce
+							// "//foo": Caddy answers that with a 301 to the
+							// cleaned path instead of routing the request, which
+							// is not what a rewrite means.
+							replacement = strings.TrimSuffix(replacement, "/")
+							if prefix == "" || prefix == "/" {
+								// Nothing to strip: the replacement is simply
+								// prepended to the request path.
+								rw.URI = replacement + "{http.request.uri}"
+								break
+							}
+							// Caddy has no "replace prefix" rewrite: strip the
+							// matched prefix and prepend the replacement to
+							// whatever is left. Two handlers, one chain.
+							handler = &caddyhttp.Subroute{
+								Routes: []caddyhttp.Route{{
+									Handlers: []caddyhttp.Handler{
+										&rewrite.Rewrite{StripPathPrefix: prefix},
+										&rewrite.Rewrite{URI: replacement + "{http.request.uri}"},
+									},
+								}},
+							}
 						}
 					}
-					handler = rw
+					if handler == nil {
+						handler = rw
+					}
 				case gatewayv1.HTTPRouteFilterRequestMirror:
 					v := f.RequestMirror
 					if v == nil {
 						break
 					}
-					// This will require us to build a custom Caddy module if we
-					// want request mirroring.
-					// ref; https://github.com/caddyserver/caddy/issues/4211
-					//
-					// TODO: implement
+					bor := v.BackendRef
+					if bor.Port == nil {
+						break
+					}
+					// A mirrored BackendRef obeys the same rules as a real
+					// one: another namespace needs a ReferenceGrant.
+					mirrorNamespace := gateway.NamespaceDerefOr(bor.Namespace, hr.Namespace)
+					mirrorRefName := bor.Name
+					mirrorName := string(bor.Name)
+					if mirrorNamespace != hr.Namespace && !i.grantAllows(
+						gatewayv1beta1.ReferenceGrantFrom{
+							Group:     gatewayv1.Group(gatewayv1.GroupName),
+							Kind:      gatewayv1.Kind("HTTPRoute"),
+							Namespace: gatewayv1.Namespace(hr.Namespace),
+						},
+						gatewayv1beta1.ReferenceGrantTo{
+							Group: gatewayv1.Group(""),
+							Kind:  gatewayv1.Kind("Service"),
+							Name:  &mirrorRefName,
+						},
+						mirrorNamespace,
+					) {
+						break
+					}
+					service, ok := i.findService(mirrorNamespace, mirrorName)
+					if !ok || service.Spec.ClusterIP == "" {
+						break
+					}
+					handler = &RequestMirrorHandler{
+						Upstream: net.JoinHostPort(
+							service.Spec.ClusterIP,
+							strconv.Itoa(int(*bor.Port)),
+						),
+					}
 				case gatewayv1.HTTPRouteFilterCORS:
 					v := f.CORS
 					if v == nil {
@@ -303,6 +399,15 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 			}
 
 			if len(rule.BackendRefs) > 0 {
+				// Backends are collected into pools instead of one handler per
+				// backend: chaining one reverse_proxy per backendRef makes the
+				// first one answer every request, which drops the Gateway API
+				// weights on the floor. Backends that need a different
+				// transport (BackendTLSPolicy, appProtocol) cannot share an
+				// upstream pool, so they get their own.
+				pools := map[string]*backendPool{}
+				var poolKeys []string
+
 				for _, bf := range rule.BackendRefs {
 					bor := bf.BackendObjectReference
 					if !gateway.IsService(bor) {
@@ -373,6 +478,12 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 
 					var bTLSPolicy gatewayv1alpha3.BackendTLSPolicy
 					for _, btp := range i.BackendTLSPolicies {
+						// A policy only applies to Services in its own namespace;
+						// matching on the name alone hands a route the policy of
+						// an unrelated Service that happens to share the name.
+						if btp.Namespace != backendNamespace {
+							continue
+						}
 						match := false
 						for _, tf := range btp.Spec.TargetRefs {
 							if !gateway.IsLocalPolicyTargetService(tf.LocalPolicyTargetReference) {
@@ -407,7 +518,7 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 							// Array of base64-encoded DER-encoded CA certificates.
 							var certs []string
 							for _, ref := range policy.CACertificateRefs {
-								pemCerts, err := i.getCAPool(context.Background(), ref)
+								pemCerts, err := i.getCAPool(context.Background(), bTLSPolicy.Namespace, ref)
 								if err != nil {
 									// TODO: log error and continue?
 									return nil, err
@@ -449,19 +560,95 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 						}
 					}
 
-					// TODO: load_balancing, weights, etc.
-					ruleHandlers = append(ruleHandlers, &reverseproxy.Handler{
-						Transport: transport,
-						Upstreams: reverseproxy.UpstreamPool{
-							{
-								Dial: net.JoinHostPort(service.Spec.ClusterIP, strconv.Itoa(int(port))),
-							},
-						},
+					// Request header modification on the backendRef applies to
+					// this backend only, so it is part of the pool key: one
+					// reverse_proxy carries one header handler.
+					var requestHeaderOps *headers.HeaderOps
+					for _, f := range bf.Filters {
+						if f.Type != gatewayv1.HTTPRouteFilterRequestHeaderModifier || f.RequestHeaderModifier == nil {
+							continue
+						}
+						v := f.RequestHeaderModifier
+						requestHeaderOps = getHeaderReplacements(v.Add, v.Set, v.Remove)
+					}
+
+					key := backendPoolKey(bTLSPolicy.Name, sp.AppProtocol, requestHeaderOps)
+					pool, ok := pools[key]
+					if !ok {
+						pool = &backendPool{transport: transport, requestHeaders: requestHeaderOps}
+						pools[key] = pool
+						poolKeys = append(poolKeys, key)
+					}
+
+					weight := 1
+					if bf.Weight != nil {
+						weight = int(*bf.Weight)
+						pool.weighted = true
+					}
+
+					pool.upstreams = append(pool.upstreams, &reverseproxy.Upstream{
+						Dial: net.JoinHostPort(service.Spec.ClusterIP, strconv.Itoa(int(port))),
 					})
+					pool.weights = append(pool.weights, weight)
+				}
+
+				for _, key := range poolKeys {
+					pool := pools[key]
+					handler := &reverseproxy.Handler{
+						Transport: pool.transport,
+						Upstreams: pool.upstreams,
+					}
+					if err := applyRuleTimeouts(handler, rule); err != nil {
+						return nil, err
+					}
+					applyRuleRetry(handler, rule)
+					// The pool's header ops are shared by every handler built
+					// from it, so copy before merging the Host rewrite in.
+					requestHeaderOps := cloneHeaderOps(pool.requestHeaders)
+					if backendHostRewrite != "" {
+						// Sent to the upstream as its Host (not the client's),
+						// which is what the API means by "replace the Host
+						// header value during forwarding".
+						if requestHeaderOps == nil {
+							requestHeaderOps = &headers.HeaderOps{}
+						}
+						if requestHeaderOps.Set == nil {
+							requestHeaderOps.Set = http.Header{}
+						}
+						requestHeaderOps.Set.Set("Host", backendHostRewrite)
+					}
+					if requestHeaderOps != nil {
+						// Embedded in reverse_proxy, this type must not carry
+						// its "handler" key: Caddy rejects the whole config
+						// with `unknown field "handler"`.
+						handler.Headers = &headers.Handler{Request: requestHeaderOps}
+					}
+					if pool.weighted {
+						// Caddy's upstream has no weight field: the weights are
+						// passed to the weighted_round_robin selection policy,
+						// in the same order as the upstream pool.
+						//
+						// Merged, not replaced: retry settings share this struct.
+						if handler.LoadBalancing == nil {
+							handler.LoadBalancing = &reverseproxy.LoadBalancing{}
+						}
+						handler.LoadBalancing.SelectionPolicy = weightedRoundRobinPolicy{
+							Policy:  "weighted_round_robin",
+							Weights: pool.weights,
+						}
+					}
+					ruleHandlers = append(ruleHandlers, handler)
 				}
 			}
 
-			if !matcher.IsEmpty() {
+			// A CORS filter needs routes of its own: the preflight answer must
+			// not reach the backend, and the response headers only apply to
+			// allowed origins. Both cases live in a subroute.
+			if cors := newCORSPlan(corsFilter(rule)); cors != nil {
+				handlers = append(handlers, &caddyhttp.Subroute{
+					Routes: cors.routes(*matcher, ruleHandlers),
+				})
+			} else if !matcher.IsEmpty() {
 				handlers = append(handlers, &caddyhttp.Subroute{
 					Routes: []caddyhttp.Route{
 						{
@@ -489,7 +676,22 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 		})
 	}
 
-	s.Routes = append(s.Routes, routes...)
+	// gRPC routes ride on the HTTP app, programmed with a path derived from the
+	// method match and an h2c upstream.
+	grpcRoutes, err := i.getGRPCRoutes(l)
+	if err != nil {
+		return nil, err
+	}
+	routes = append(routes, grpcRoutes...)
+
+	if len(grpcRoutes) > 0 && l.TLS == nil {
+		// gRPC only exists on HTTP/2. A cleartext listener must therefore
+		// offer h2c, otherwise the client cannot even complete the
+		// handshake: Caddy serves HTTP/1.1 only by default.
+		s.Protocols = []string{"h1", "h2", "h2c"}
+	}
+
+	s.Routes = orderRoutesForIsolation(append(s.Routes, routes...))
 
 	// TLS may be set at this point, but the mode will be Terminate.
 	//
@@ -500,20 +702,35 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 		return s, nil
 	}
 
-	// Configure a TLS matcher.
+	// Build the listener's single connection policy.
+	//
+	// It has to be one policy, not several: Caddy uses the first policy that
+	// matches the ClientHello, and a policy without matchers matches
+	// everything, so a separate "options" policy behind an SNI-matched one
+	// would never apply, and a separate SNI policy in front of an options
+	// policy would shadow the options. The listener hostname narrows the SNI,
+	// the options apply on top of it.
+	//
+	// A listener with TLS but no hostname still needs this policy: without any
+	// connection policy Caddy treats the server as plain HTTP and the port
+	// serves cleartext.
+	policy := &caddytls.ConnectionPolicy{}
 	if hostname != "" {
 		snis, err := json.Marshal([]string{hostname})
 		if err != nil {
 			return nil, err
 		}
-		s.TLSConnPolicies = append(s.TLSConnPolicies, &caddytls.ConnectionPolicy{
-			Matchers: caddy.ModuleMap{
-				"sni": snis,
-			},
-		})
+		policy.Matchers = caddy.ModuleMap{
+			"sni": snis,
+		}
 	}
-
-	// TODO: support mapping additional TLS options via l.TLS.Options
+	if err := applyTLSOptions(policy, l.TLS.Options); err != nil {
+		return nil, err
+	}
+	if err := i.applyFrontendValidation(policy, l); err != nil {
+		return nil, err
+	}
+	s.TLSConnPolicies = append(s.TLSConnPolicies, policy)
 
 	for _, ref := range l.TLS.CertificateRefs {
 		pair, err := i.getCertKeyPEMPair(context.Background(), ref)
@@ -528,6 +745,25 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 		i.loadPems = append(i.loadPems, pair)
 	}
 	return s, nil
+}
+
+// cloneHeaderOps copies header operations so a handler built from a shared pool
+// can add to them without changing the pool the other handlers use.
+func cloneHeaderOps(ops *headers.HeaderOps) *headers.HeaderOps {
+	if ops == nil {
+		return nil
+	}
+	out := &headers.HeaderOps{}
+	if len(ops.Add) > 0 {
+		out.Add = ops.Add.Clone()
+	}
+	if len(ops.Set) > 0 {
+		out.Set = ops.Set.Clone()
+	}
+	if len(ops.Delete) > 0 {
+		out.Delete = append([]string(nil), ops.Delete...)
+	}
+	return out
 }
 
 func getHeaderReplacements(add, set []gatewayv1.HTTPHeader, remove []string) *headers.HeaderOps {
@@ -558,4 +794,99 @@ func getHeaderReplacements(add, set []gatewayv1.HTTPHeader, remove []string) *he
 		ops.Set[name] = setValues[name]
 	}
 	return ops
+}
+
+// applyRuleTimeouts programs rules[].timeouts.backendRequest as the transport's
+// response header timeout: it bounds how long the upstream may take to start
+// answering, which is what the API means by "wait for a response from a
+// backend". rules[].timeouts.request (a total deadline for the whole exchange)
+// cannot be programmed and is rejected by routechecks instead.
+func applyRuleTimeouts(handler *reverseproxy.Handler, rule gatewayv1.HTTPRouteRule) error {
+	if rule.Timeouts == nil || rule.Timeouts.BackendRequest == nil {
+		return nil
+	}
+	d, err := time.ParseDuration(string(*rule.Timeouts.BackendRequest))
+	if err != nil {
+		return fmt.Errorf("invalid backendRequest timeout %q: %w", *rule.Timeouts.BackendRequest, err)
+	}
+	if d <= 0 {
+		return nil
+	}
+	transport, ok := handler.Transport.(*reverseproxy.HTTPTransport)
+	if !ok || transport == nil {
+		return fmt.Errorf("cannot apply backendRequest timeout to transport %T", handler.Transport)
+	}
+	transport.ResponseHeaderTimeout = caddy.Duration(d)
+	return nil
+}
+
+// applyRuleRetry programs rules[].retry. Caddy retries on connection errors and
+// on request matchers, so the status-code based half of the API is rejected in
+// routechecks rather than silently ignored.
+func applyRuleRetry(handler *reverseproxy.Handler, rule gatewayv1.HTTPRouteRule) {
+	if rule.Retry == nil {
+		return
+	}
+	// Retries and their pacing live on the load balancing struct in Caddy's
+	// config, so keep whatever selection policy is already there.
+	if handler.LoadBalancing == nil {
+		handler.LoadBalancing = &reverseproxy.LoadBalancing{}
+	}
+	if rule.Retry.Attempts != nil {
+		// The API counts attempts, Caddy counts retries after the first try.
+		if retries := *rule.Retry.Attempts - 1; retries > 0 {
+			handler.LoadBalancing.Retries = retries
+		}
+	}
+	if rule.Retry.Backoff != nil {
+		if d, err := time.ParseDuration(string(*rule.Retry.Backoff)); err == nil && d > 0 {
+			handler.LoadBalancing.TryInterval = caddy.Duration(d)
+		}
+	}
+	if len(rule.Retry.Codes) > 0 {
+		// Caddy has no status-code matcher, but it evaluates a CEL expression
+		// against the failed attempt, which is where the response status lives.
+		codes := make([]string, 0, len(rule.Retry.Codes))
+		for _, code := range rule.Retry.Codes {
+			codes = append(codes, strconv.Itoa(int(code)))
+		}
+		handler.LoadBalancing.RetryMatch = []caddyhttp.Match{{
+			Expression: &caddyhttp.MatchExpression{
+				Expr: "{http.reverse_proxy.status_code} in [" + strings.Join(codes, ", ") + "]",
+			},
+		}}
+	}
+}
+
+// orderRoutesForIsolation moves routes that match on host ahead of routes that
+// do not, keeping the relative order inside each group.
+//
+// Multiple listeners may share a port (Caddy binds one server per address), so
+// their routes end up in the same server and the first match wins. A listener
+// without a hostname produces a catch-all route; programmed before the routes of
+// a listener that does claim a hostname on the same port, it swallows that
+// traffic — the GatewayAPI listener isolation guarantee. Host matches are the
+// narrow cases, so they go first.
+func orderRoutesForIsolation(routes []caddyhttp.Route) []caddyhttp.Route {
+	specific := make([]caddyhttp.Route, 0, len(routes))
+	rest := make([]caddyhttp.Route, 0, len(routes))
+	for _, route := range routes {
+		if routeMatchesHost(route) {
+			specific = append(specific, route)
+			continue
+		}
+		rest = append(rest, route)
+	}
+	return append(specific, rest...)
+}
+
+// routeMatchesHost reports whether any of the route's matcher sets narrows the
+// request by host.
+func routeMatchesHost(route caddyhttp.Route) bool {
+	for _, set := range route.MatcherSets {
+		if len(set.Host) > 0 {
+			return true
+		}
+	}
+	return false
 }

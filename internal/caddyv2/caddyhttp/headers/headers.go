@@ -30,8 +30,12 @@ func (HandlerName) MarshalJSON() ([]byte, error) {
 type Handler struct {
 	// Handler is the name of this handler for the JSON config.
 	// DO NOT USE this. This is a special value to represent this handler.
-	// It will be overwritten when we are marshalled.
-	Handler HandlerName `json:"handler"`
+	//
+	// This must stay omitempty: the same type is also embedded inside
+	// reverse_proxy as its `headers` field, where Caddy rejects the "handler"
+	// key ("json: unknown field \"handler\""). Standalone handlers must set
+	// Handler explicitly.
+	Handler HandlerName `json:"handler,omitempty"`
 
 	Request  *HeaderOps     `json:"request,omitempty"`
 	Response *RespHeaderOps `json:"response,omitempty"`

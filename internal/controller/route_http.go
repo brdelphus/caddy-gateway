@@ -131,6 +131,11 @@ func (r *HTTPRouteReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 
 	route := original.DeepCopy()
 
+	// Status is rebuilt from a copy of the previous reconcile, so a parent the
+	// route no longer points at (renamed sectionName, removed parent) would
+	// keep its last conditions forever.
+	route.Status.Parents = routechecks.PruneStaleParents(route.Status.Parents, route.Spec.ParentRefs)
+
 	grants := &gatewayv1beta1.ReferenceGrantList{}
 	if err := r.Client.List(ctx, grants); err != nil {
 		return r.handleReconcileErrorWithStatus(ctx, fmt.Errorf("failed to retrieve reference grants: %w", err), original, route)
@@ -169,6 +174,10 @@ func (r *HTTPRouteReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 			routechecks.CheckGatewayMatchingPorts,
 			routechecks.CheckGatewayMatchingHostnames,
 			routechecks.CheckGatewayMatchingSection,
+			// Filters and rule options last: a route that is not even allowed
+			// on this Gateway should report that, not the filter.
+			routechecks.CheckUnsupportedFilters,
+			routechecks.CheckUnsupportedOptions,
 		} {
 			continueCheck, err := fn(i, parent)
 			if err != nil {

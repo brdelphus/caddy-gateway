@@ -16,9 +16,12 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+	"sigs.k8s.io/controller-runtime/pkg/source"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
 	"sigs.k8s.io/gateway-api/pkg/features"
 
@@ -44,8 +47,14 @@ var _ reconcile.Reconciler = (*GatewayClassReconciler)(nil)
 
 // SetupWithManager sets up the controller with the Manager.
 func (r *GatewayClassReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	// The feature list lives in the binary, not in the GatewayClass, so a new
+	// image has to trigger a reconcile on its own: see enqueueStaleGatewayClasses.
+	stale := make(chan event.GenericEvent, 16)
+	go r.enqueueStaleGatewayClasses(mgr, stale)
+
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&gatewayv1.GatewayClass{}, builder.WithPredicates(predicate.NewPredicateFuncs(objectMatchesControllerName()))).
+		WatchesRawSource(source.Channel(stale, &handler.EnqueueRequestForObject{})).
 		Complete(r)
 }
 
@@ -120,17 +129,32 @@ func (r *GatewayClassReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		Message: "Gateway API CRD bundle version " + r.Info.BundleVersion + " is supported.",
 	})
 
-	supportedFeatures := []gatewayv1.SupportedFeature{
-		//
-		// Gateway Features
-		//
+	gwc.Status.SupportedFeatures = supportedFeatures()
 
+	// Save changes to the GatewayClass's status.
+	if err := r.Status().Update(ctx, gwc); err != nil {
+		log.Error(err, "Failed to update status")
+		return ctrl.Result{}, err
+	}
+
+	return ctrl.Result{}, nil
+}
+
+// supportedFeatures is the list of Gateway API features this controller
+// implements. The Gateway API spec requires the list to be sorted in ascending
+// alphabetical order, which is done here so the list cannot be served unsorted.
+//
+// Only add a feature once the behaviour is programmed *and* tested: advertising
+// a feature we do not implement makes conformance suites (and users) expect
+// traffic that never works.
+func supportedFeatures() []gatewayv1.SupportedFeature {
+	list := []gatewayv1.SupportedFeature{
 		{Name: gatewayv1.FeatureName(features.SupportGateway)},
-		// {Name: gatewayv1.FeatureName(features.SupportGatewayPort8080)},
-		// {Name: gatewayv1.FeatureName(features.SupportGatewayStaticAddresses)},
-		// {Name: gatewayv1.FeatureName(features.SupportGatewayHTTPListenerIsolation)},
+		{Name: gatewayv1.FeatureName(features.SupportGatewayPort8080)},
+		{Name: gatewayv1.FeatureName(features.SupportGatewayStaticAddresses)},
+		{Name: gatewayv1.FeatureName(features.SupportGatewayHTTPListenerIsolation)},
 		// {Name: gatewayv1.FeatureName(features.SupportGatewayInfrastructurePropagation)},
-		// {Name: gatewayv1.FeatureName(features.SupportGatewayAddressEmpty)},
+		{Name: gatewayv1.FeatureName(features.SupportGatewayAddressEmpty)},
 
 		//
 		// HTTPRoute Features
@@ -139,20 +163,26 @@ func (r *GatewayClassReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRoute)},
 		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteDestinationPortMatching)},
 		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteBackendRequestHeaderModification)}, // TODO: do we already support this?
+		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteNamedRouteRule)},
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteQueryParamMatching)},
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteMethodMatching)},
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteResponseHeaderModification)},
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRoutePortRedirect)},
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteSchemeRedirect)},
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRoutePathRedirect)},
-		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteHostRewrite)}, // TODO: enable once we support URLRewrite Hostname
-		// {Name: gatewayv1.FeatureName(features.SupportHTTPRoutePathRewrite)}, // TODO: enable once we support URLRewrite Path
-		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteRequestMirror)},
+		{Name: gatewayv1.FeatureName(features.SupportHTTPRoute303RedirectStatusCode)},
+		{Name: gatewayv1.FeatureName(features.SupportHTTPRoute307RedirectStatusCode)},
+		{Name: gatewayv1.FeatureName(features.SupportHTTPRoute308RedirectStatusCode)},
+		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteHostRewrite)},
+		{Name: gatewayv1.FeatureName(features.SupportHTTPRoutePathRewrite)},
+		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteRequestMirror)},
 		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteRequestMultipleMirrors)},
 		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteRequestPercentageMirror)},
-		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteRequestTimeout)},
-		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteBackendTimeout)},
-		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteParentRefPort)},
+		// {Name: gatewayv1.FeatureName(features.SupportHTTPRouteRequestTimeout)}, // no per-route total request deadline in Caddy
+		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteBackendTimeout)},
+		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteRetry)},
+		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteRetryConnectionError)},
+		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteParentRefPort)},
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteBackendProtocolH2C)},
 		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteBackendProtocolWebSocket)},
 
@@ -168,24 +198,25 @@ func (r *GatewayClassReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		// Other Features
 		//
 
-		// {Name: gatewayv1.FeatureName(features.SupportGRPCRoute)},
+		{Name: gatewayv1.FeatureName(features.SupportGRPCRoute)},
+		{Name: gatewayv1.FeatureName(features.SupportGRPCRouteNamedRouteRule)},
+		{Name: gatewayv1.FeatureName(features.SupportBackendTLSPolicy)},
+		{Name: gatewayv1.FeatureName(features.SupportListenerSet)},
+		{Name: gatewayv1.FeatureName(features.SupportGatewayFrontendClientCertificateValidation)},
+		{Name: gatewayv1.FeatureName(features.SupportGatewayFrontendClientCertificateValidationInsecureFallback)},
+		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteBackendRequestHeaderModification)},
+		{Name: gatewayv1.FeatureName(features.SupportHTTPRouteCORS)},
 		{Name: gatewayv1.FeatureName(features.SupportReferenceGrant)},
+		{Name: gatewayv1.FeatureName(features.SupportTCPRoute)},
 		{Name: gatewayv1.FeatureName(features.SupportTLSRoute)}, // TODO: only add if TLSRoute CRDs are installed?
+		{Name: gatewayv1.FeatureName(features.SupportTLSRouteModeTerminate)},
+		{Name: gatewayv1.FeatureName(features.SupportTLSRouteModeMixed)},
 		{Name: gatewayv1.FeatureName(features.SupportUDPRoute)}, // TODO: only add if UDPRoute CRDs are installed?
 	}
 
-	// The Gateway API spec requires that the supported features array be sorted
-	// in "ascending alphabetical order".
-	slices.SortFunc(supportedFeatures, func(x, y gatewayv1.SupportedFeature) int {
+	slices.SortFunc(list, func(x, y gatewayv1.SupportedFeature) int {
 		return cmp.Compare(x.Name, y.Name)
 	})
-	gwc.Status.SupportedFeatures = supportedFeatures
 
-	// Save changes to the GatewayClass's status.
-	if err := r.Status().Update(ctx, gwc); err != nil {
-		log.Error(err, "Failed to update status")
-		return ctrl.Result{}, err
-	}
-
-	return ctrl.Result{}, nil
+	return list
 }

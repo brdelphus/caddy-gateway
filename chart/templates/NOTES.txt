@@ -1,0 +1,42 @@
+caddy-gateway {{ .Chart.AppVersion }} installed in namespace {{ include "caddy-gateway.namespace" . }}.
+
+What was created:
+
+  * controller Deployment ({{ .Values.replicaCount }} replica) serving metrics on
+    port {{ .Values.metrics.port }}
+  * data plane {{ if .Values.dataPlane.enabled }}Deployment/Service "{{ include "caddy-gateway.dataPlaneName" . }}" with
+    {{ len .Values.gateway.listeners }} listener port(s), Service type {{ .Values.service.type }}{{ else }}(disabled){{ end }}
+  * GatewayClass {{ .Values.gatewayClass.name }} -> {{ .Values.gatewayClass.controllerName }}
+  {{- if .Values.gateway.create }}
+  * Gateway {{ .Values.gateway.name }} ({{ len .Values.gateway.listeners }} listeners{{ if .Values.gateway.tls.frontend.perPort }}, mTLS on {{ len .Values.gateway.tls.frontend.perPort }} port(s){{ end }})
+  {{- end }}
+  {{- if .Values.listenerSets }}
+  * {{ len .Values.listenerSets }} ListenerSet(s)
+  {{- end }}
+  {{- if .Values.referenceGrants }}
+  * {{ len .Values.referenceGrants }} ReferenceGrant(s)
+  {{- end }}
+
+Still required outside the chart:
+
+  1. Gateway API CRDs. Use a bundle whose ReferenceGrant still serves v1beta1
+     (v1.4.x is the safest baseline). ListenerSets come from the experimental
+     channel:
+
+       kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.4.1/experimental-install.yaml
+
+  2. cert-manager plus the CSI driver: the controller keeps its client
+     certificate at /var/run/secrets/tls and the kube-rbac-proxy sidecar gets a
+     server certificate the same way. Set certManager.enabled=false and
+     dataPlane.admin.rbacProxy.certManager.enabled=false to run without it.
+
+  3. An image with the Caddy modules your routes need. The stock caddy image
+     covers HTTP only; TCPRoute/UDPRoute need caddy-l4, the WAF filter needs
+     coraza and RequestMirror needs caddy-request-mirror. Point
+     dataPlane.image.{registry,repository,tag} at an xcaddy build.
+
+Check it:
+
+  kubectl get gatewayclass {{ .Values.gatewayClass.name }}
+  kubectl -n {{ include "caddy-gateway.namespace" . }} get pods
+  kubectl -n {{ include "caddy-gateway.namespace" . }} get gateway{{ if .Values.gateway.create }} {{ .Values.gateway.name }}{{ end }} -o wide

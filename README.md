@@ -26,13 +26,12 @@ utilizing [Caddy](https://caddyserver.com/) as the underlying web server.
 
 ### What this fork adds
 
-Besides the upstream controller, this fork programs and advertises the Gateway API features below.
-They are implemented on the fork's integration branches and reach `master` as the open pull requests
-are merged.
+Besides the upstream controller, this fork programs and advertises the Gateway API features below and
+ships a Helm chart that installs the controller together with a Caddy data plane wired for it.
 
 **Routing**
 
-- `GRPCRoute`, including `h2c` on a cleartext listener
+- `GRPCRoute`, including `h2c` on a cleartext listener and `sessionPersistence` (cookie and header)
 - `TCPRoute`, `UDPRoute` and `TLSRoute` (`Terminate`, `Passthrough` and mixed listeners on one port)
 - `BackendTLSPolicy` and `ReferenceGrant`, including its enforcement for cross-namespace backends
 - `ListenerSet`, attached to a `Gateway` in the same or in a granted namespace
@@ -60,6 +59,18 @@ are merged.
 - Route hostnames are intersected with the listener hostname instead of overwriting it, listeners
   sharing a port stay isolated, and stale parent references are dropped
 - The `GatewayClass` `supportedFeatures` status is refreshed when the build changes
+
+### Helm chart
+
+`chart/` installs the controller and, optionally, a Caddy data plane: the admin API sits behind
+`kube-rbac-proxy` with a cert-manager issued serving certificate, and the data plane Service and
+Deployment ports follow `gateway.listeners`. The chart can also run the data plane alone in a
+namespace programmed by a controller installed elsewhere. See [chart/README.md](./chart/README.md).
+
+### Data plane image
+
+The chart defaults to `ghcr.io/brdelphus/caddy-waf`, a Caddy build with `caddy-l4` (TCP/UDP
+listeners), Coraza (WAF) and `caddy-request-mirror`, which a stock Caddy image cannot serve.
 
 ## Sponsorship/Donation
 
@@ -153,6 +164,12 @@ the list conformance tooling reads. Names follow the
 
 **GRPCRoute** - `GRPCRoute`, `GRPCRouteNamedRouteRule`
 
+`GRPCRouteRule.sessionPersistence` (cookie and header affinity) is programmed but not in the
+list above: the API has no published feature name for it yet. The cookie variant carries
+`absoluteTimeout` as the cookie's `max_age`; a header without `sessionName`, and an
+`absoluteTimeout` together with `type: Header`, are rejected as unsupported values instead of
+being accepted and ignored.
+
 **TLSRoute** - `TLSRoute`, `TLSRouteModeTerminate`, `TLSRouteModeMixed`
 
 **TCPRoute** - `TCPRoute`
@@ -205,6 +222,25 @@ kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/downloa
 The Controller requires you to provide your own Caddy instance. In the future, we may provide a CRD
 that will allow us to automatically deploy and manage Caddy for you, but for now you can use our
 pre-made deployment templates (or bring your own).
+
+#### Helm chart
+
+`chart/` deploys the controller and, optionally, the Caddy data plane it programs, including the
+RBAC the `kube-rbac-proxy` in front of the admin API needs:
+
+```sh
+helm install caddy-gateway ./chart -n caddy-system --create-namespace \
+  --set gateway.create=true \
+  --set 'gateway.listeners[0].name=http'  --set 'gateway.listeners[0].port=80'  --set 'gateway.listeners[0].protocol=HTTP' \
+  --set 'gateway.listeners[1].name=https' --set 'gateway.listeners[1].port=443' --set 'gateway.listeners[1].protocol=HTTPS' \
+  --set 'gateway.listeners[1].tls.mode=Terminate' \
+  --set 'gateway.listeners[1].tls.certificateRefs[0].name=wildcard-tls'
+```
+
+See [chart/README.md](./chart/README.md) for every value and for running the data plane alone in a
+namespace programmed by a controller installed elsewhere.
+
+#### Deploying Caddy yourself
 
 Before deploying Caddy however, there are a few things you need to consider.
 

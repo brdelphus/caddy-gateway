@@ -6,6 +6,7 @@ package caddy
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -51,6 +52,10 @@ type Input struct {
 
 	Grants             []gatewayv1beta1.ReferenceGrant
 	BackendTLSPolicies []gatewayv1alpha3.BackendTLSPolicy
+
+	// ListenerSets are the sets attached to this Gateway (see allowedListeners);
+	// their listeners are programmed alongside the Gateway's own.
+	ListenerSets []gatewayv1.ListenerSet
 
 	Services []corev1.Service
 
@@ -106,7 +111,24 @@ func (i *Input) Config() ([]byte, error) {
 		Admin: &caddyv2.AdminConfig{Listen: ":2019"},
 		Apps:  &Apps{},
 	}
-	for _, l := range i.Gateway.Spec.Listeners {
+	// Listeners contributed by attached ListenerSets are programmed exactly like
+	// the ones declared on the Gateway itself.
+	listeners := append([]gatewayv1.Listener{}, i.Gateway.Spec.Listeners...)
+	listeners = append(listeners, i.listenersOfListenerSets()...)
+	// A mixed TLS port (`Terminate` and `Passthrough` on the same port, e.g. 443)
+	// becomes a single layer 4 server where the first matching route wins, so the
+	// terminating listeners have to contribute their routes first.
+	slices.SortStableFunc(listeners, func(a, b gatewayv1.Listener) int {
+		switch {
+		case tlsTerminates(a) && !tlsTerminates(b):
+			return -1
+		case !tlsTerminates(a) && tlsTerminates(b):
+			return 1
+		default:
+			return 0
+		}
+	})
+	for _, l := range listeners {
 		if err := i.handleListener(l); err != nil {
 			return nil, err
 		}

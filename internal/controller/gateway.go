@@ -102,6 +102,7 @@ func (r *GatewayReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Watches(
 			&gatewayv1.GRPCRoute{},
 			r.enqueueRequestForOwningGRPCRoute(),
+			builder.WithPredicates(onlyStatusChanged()),
 		).
 		Watches(
 			&gatewayv1.HTTPRoute{},
@@ -160,6 +161,54 @@ func (r *GatewayReconciler) SetupWithManager(mgr ctrl.Manager) error {
 
 // Reconcile reconciles Gateway resources.
 // ref; https://gateway-api.sigs.k8s.io/guides/implementers/#gateway
+
+// listenerSetsFor lists the ListenerSets attached to the Gateway. Attachment is
+// opt-in: without `spec.allowedListeners` the Gateway admits none.
+func (r *GatewayReconciler) listenerSetsFor(
+	ctx context.Context,
+	gw *gatewayv1.Gateway,
+	grants []gatewayv1beta1.ReferenceGrant,
+) []gatewayv1.ListenerSet {
+	if gw.Spec.AllowedListeners == nil {
+		return nil
+	}
+
+	list := &gatewayv1.ListenerSetList{}
+	if err := r.Client.List(ctx, list); err != nil {
+		// The CRD may not be installed at all; that is not an error.
+		if !apierrors.IsNotFound(err) && !meta.IsNoMatchError(err) {
+			ctrl.LoggerFrom(ctx).Error(err, "Unable to list ListenerSets")
+		}
+		return nil
+	}
+
+	return caddy.FilterListenerSets(list.Items, gw, grants)
+}
+
+// markListenerSetsProgrammed reports the attached ListenerSets as accepted and
+// programmed: they share the fate of the Gateway that carries their listeners.
+func (r *GatewayReconciler) markListenerSetsProgrammed(ctx context.Context, sets []gatewayv1.ListenerSet) {
+	for i := range sets {
+		ls := &sets[i]
+
+		meta.SetStatusCondition(&ls.Status.Conditions, metav1.Condition{
+			Type:    string(gatewayv1.ListenerSetConditionAccepted),
+			Status:  metav1.ConditionTrue,
+			Reason:  string(gatewayv1.ListenerSetReasonAccepted),
+			Message: "ListenerSet is accepted",
+		})
+		meta.SetStatusCondition(&ls.Status.Conditions, metav1.Condition{
+			Type:    string(gatewayv1.ListenerSetConditionProgrammed),
+			Status:  metav1.ConditionTrue,
+			Reason:  string(gatewayv1.ListenerSetReasonProgrammed),
+			Message: "ListenerSet has been programmed",
+		})
+		if err := r.Client.Status().Update(ctx, ls); err != nil {
+			ctrl.LoggerFrom(ctx).Error(err, "Unable to update ListenerSet status", "listenerset", ls.Name)
+		}
+	}
+}
+
 func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	log := log.FromContext(ctx)
 
@@ -278,18 +327,46 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	//	Message: "",
 	//})
 
+	httpRoutes := r.filterHTTPRoutesByGateway(ctx, gw, httpRouteList.Items)
+	grpcRoutes := r.filterGRPCRoutesByGateway(ctx, gw, grpcRouteList.Items)
+	tcpRoutes := r.filterTCPRoutesByGateway(ctx, gw, tcpRouteList.Items)
+	tlsRoutes := r.filterTLSRoutesByGateway(ctx, gw, tlsRouteList.Items)
+	udpRoutes := r.filterUDPRoutesByGateway(ctx, gw, udpRouteList.Items)
+
+	sets := attachedRouteSets{
+		http: httpRoutes,
+		grpc: grpcRoutes,
+		tcp:  tcpRoutes,
+		tls:  tlsRoutes,
+		udp:  udpRoutes,
+	}
+	// Programmed is unknown until the config reaches the data plane: report the
+	// listeners as pending and fill in the real value once we know it.
+	setListenerStatus := func(c metav1.Condition) {
+		gw.Status.Listeners = listenerStatuses(ctx, r.Client, gw, sets, c)
+	}
+	setListenerStatus(metav1.Condition{
+		Status:  metav1.ConditionFalse,
+		Reason:  "Pending",
+		Message: "Gateway is being programmed",
+	})
+
+	listenerSets := r.listenerSetsFor(ctx, gw, grantList.Items)
+
 	i := &caddy.Input{
 		Gateway:      original,
 		GatewayClass: gwc,
 
-		HTTPRoutes: r.filterHTTPRoutesByGateway(ctx, gw, httpRouteList.Items),
-		GRPCRoutes: r.filterGRPCRoutesByGateway(ctx, gw, grpcRouteList.Items),
-		TCPRoutes:  r.filterTCPRoutesByGateway(ctx, gw, tcpRouteList.Items),
-		TLSRoutes:  r.filterTLSRoutesByGateway(ctx, gw, tlsRouteList.Items),
-		UDPRoutes:  r.filterUDPRoutesByGateway(ctx, gw, udpRouteList.Items),
+		HTTPRoutes: httpRoutes,
+		GRPCRoutes: grpcRoutes,
+		TCPRoutes:  tcpRoutes,
+		TLSRoutes:  tlsRoutes,
+		UDPRoutes:  udpRoutes,
 
 		Grants:             grantList.Items,
 		BackendTLSPolicies: backendTLSPolicyList.Items,
+
+		ListenerSets: listenerSets,
 
 		Services: serviceList.Items,
 
@@ -298,12 +375,36 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	b, err := i.Config()
 	if err != nil {
 		log.Error(err, "Error generating Gateway config")
-		return ctrl.Result{}, err
+		// The listeners are still reported: a bad certificateRef is exactly the
+		// kind of misconfiguration the per-listener status has to surface.
+		meta.SetStatusCondition(&gw.Status.Conditions, metav1.Condition{
+			Type:    string(gatewayv1.GatewayConditionProgrammed),
+			Status:  metav1.ConditionFalse,
+			Reason:  string(gatewayv1.GatewayReasonInvalid),
+			Message: "Failed to generate the Caddy config",
+		})
+		setListenerStatus(metav1.Condition{
+			Status:  metav1.ConditionFalse,
+			Reason:  string(gatewayv1.GatewayReasonInvalid),
+			Message: "Failed to generate the Caddy config",
+		})
+		return r.handleReconcileErrorWithStatus(ctx, err, original, gw)
 	}
 
 	caddyEpSlice, err := r.getEndpointSlice(ctx, gw)
 	if err != nil {
-		return ctrl.Result{}, err
+		meta.SetStatusCondition(&gw.Status.Conditions, metav1.Condition{
+			Type:    string(gatewayv1.GatewayConditionProgrammed),
+			Status:  metav1.ConditionFalse,
+			Reason:  string(gatewayv1.GatewayReasonNoResources),
+			Message: "No data plane is associated with this Gateway",
+		})
+		setListenerStatus(metav1.Condition{
+			Status:  metav1.ConditionFalse,
+			Reason:  string(gatewayv1.GatewayReasonNoResources),
+			Message: "No data plane is associated with this Gateway",
+		})
+		return r.handleReconcileErrorWithStatus(ctx, err, original, gw)
 	}
 	if len(caddyEpSlice.Endpoints) < 1 {
 		return ctrl.Result{}, errors.New("no endpoints available in endpoint slice associated with the gateway")
@@ -375,6 +476,11 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 			Reason:  string(reason),
 			Message: "Address is not ready",
 		})
+		setListenerStatus(metav1.Condition{
+			Status:  metav1.ConditionFalse,
+			Reason:  string(reason),
+			Message: "Address is not ready",
+		})
 		return r.handleReconcileErrorWithStatus(ctx, err, original, gw)
 	}
 	meta.SetStatusCondition(&gw.Status.Conditions, metav1.Condition{
@@ -383,9 +489,17 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		Reason:  string(gatewayv1.GatewayReasonProgrammed),
 		Message: "Gateway has been programmed",
 	})
+	setListenerStatus(metav1.Condition{
+		Status:  metav1.ConditionTrue,
+		Reason:  string(gatewayv1.ListenerReasonProgrammed),
+		Message: "Listener programmed",
+	})
 	if err := r.updateStatus(ctx, original, gw); err != nil {
 		return ctrl.Result{}, fmt.Errorf("failed to update Gateway status: %w", err)
 	}
+	// The attached sets share the fate of the Gateway: they are programmed as
+	// soon as the config this Gateway generated reached the data plane.
+	r.markListenerSetsProgrammed(ctx, listenerSets)
 
 	log.Info("Successfully reconciled Gateway")
 	return ctrl.Result{}, nil
@@ -432,24 +546,10 @@ func (r *GatewayReconciler) setAddressStatus(ctx context.Context, gw *gatewayv1.
 		return gatewayv1.GatewayReasonNoResources, fmt.Errorf("no service found")
 	}
 	svc := svcList.Items[0]
-	if len(svc.Status.LoadBalancer.Ingress) == 0 {
-		return gatewayv1.GatewayReasonAddressNotAssigned, fmt.Errorf("load balancer status is not ready")
-	}
 
-	var addresses []gatewayv1.GatewayStatusAddress
-	for _, s := range svc.Status.LoadBalancer.Ingress {
-		if len(s.IP) != 0 {
-			addresses = append(addresses, gatewayv1.GatewayStatusAddress{
-				Type:  GatewayAddressTypePtr(gatewayv1.IPAddressType),
-				Value: s.IP,
-			})
-		}
-		if len(s.Hostname) != 0 {
-			addresses = append(addresses, gatewayv1.GatewayStatusAddress{
-				Type:  GatewayAddressTypePtr(gatewayv1.HostnameAddressType),
-				Value: s.Hostname,
-			})
-		}
+	addresses, reason, err := resolveGatewayAddresses(gw.Spec.Addresses, svc.Status.LoadBalancer.Ingress)
+	if err != nil {
+		return reason, err
 	}
 	gw.Status.Addresses = addresses
 	return "", nil
