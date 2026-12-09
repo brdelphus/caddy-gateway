@@ -162,7 +162,7 @@ dataPlane:
   # own ServiceAccount bound to system:auth-delegator.
   serviceAccount:
     create: true
-    name: 
+    name:
   hostPorts:
     # Bind the listener ports on the node itself. Needed when an external load
     # balancer talks to the nodes; drop it when the Service is a real
