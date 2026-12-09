@@ -42,6 +42,9 @@ rules:
       - gateways
       - grpcroutes
       - httproutes
+      # ListenerSet is served as gateway.networking.k8s.io/v1 (promoted out of
+      # the x-k8s group): the controller programs one Caddy listener per entry.
+      - listenersets
       - referencegrants
       - tcproutes
       - tlsroutes
@@ -73,16 +76,13 @@ rules:
       - tlsroutes/status
       - udproutes/status
     verbs: ["patch", "update"]
-  # ListenerSet is served from the experimental channel: the controller
-  # programs one Caddy listener per entry of each ListenerSet attached to a
-  # Gateway, so part of the listener surface can live in another object.
   - apiGroups:
-      - gateway.networking.x-k8s.io
+      - gateway.networking.k8s.io
     resources:
-      - listenersets
-    verbs: ["get", "list", "watch"]
+      - listenersets/finalizers
+    verbs: ["update"]
   - apiGroups:
-      - gateway.networking.x-k8s.io
+      - gateway.networking.k8s.io
     resources:
       - listenersets/status
     verbs: ["patch", "update"]

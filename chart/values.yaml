@@ -478,6 +478,14 @@ gateway:
   #       value: 203.0.113.10
   addresses: []
 
+  # Who may attach a ListenerSet to this Gateway (experimental CRD):
+  #   All  — any namespace
+  #   Same — only the Gateway namespace (the default the API applies when the
+  #          field is absent)
+  # Empty omits the field, so no ListenerSet attaches.
+  # Example: allowedListeners: All
+  allowedListeners: ""
+
   # Which namespaces may attach routes to these listeners. Applies to every
   # listener that does not declare its own allowedRoutes.
   # Option A: Same     — only routes in the Gateway namespace (default)
@@ -581,11 +589,15 @@ gateway:
 #     - name: edge
 #       # Empty means "use gateway.name".
 #       parentRef: caddy
-#       hostname: edge.example.com
+#       hostname: edge.example.com     # applied to listeners without their own
 #       listeners:
 #         - name: extra-http
 #           port: 8099
 #           protocol: HTTP
+#           # hostname: here         # overrides the set-wide one
+#           # allowedRoutes:         # same shape as gateway.listeners[]
+#           #   namespaces: {from: All}
+#           # tls: {mode: Terminate, certificateRefs: [...]}
 listenerSets: []
 
 # ReferenceGrants letting HTTPRoutes from other namespaces use Services (and

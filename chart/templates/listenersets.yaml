@@ -1,6 +1,6 @@
 {{- range .Values.listenerSets }}
 ---
-apiVersion: gateway.networking.x-k8s.io/v1alpha1
+apiVersion: gateway.networking.k8s.io/v1
 kind: ListenerSet
 metadata:
   name: {{ .name }}
@@ -12,9 +12,23 @@ spec:
     group: gateway.networking.k8s.io
     kind: Gateway
     name: {{ default $.Values.gateway.name .parentRef }}
-  {{- with .hostname }}
-  hostname: {{ . }}
-  {{- end }}
   listeners:
-    {{- toYaml .listeners | nindent 4 }}
+    {{- $set := . }}
+    {{- range .listeners }}
+    - name: {{ .name }}
+      port: {{ .port }}
+      protocol: {{ .protocol }}
+      {{- $hostname := default $set.hostname .hostname }}
+      {{- with $hostname }}
+      hostname: {{ . }}
+      {{- end }}
+      {{- with .allowedRoutes }}
+      allowedRoutes:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .tls }}
+      tls:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- end }}
 {{- end }}

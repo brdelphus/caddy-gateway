@@ -12,6 +12,12 @@ spec:
   addresses:
     {{- toYaml . | nindent 4 }}
   {{- end }}
+  {{- with .Values.gateway.allowedListeners }}
+  # Opt-in for ListenerSets: without this nothing attaches to the Gateway.
+  allowedListeners:
+    namespaces:
+      from: {{ . }}
+  {{- end }}
   listeners:
     {{- range .Values.gateway.listeners }}
     - name: {{ .name }}

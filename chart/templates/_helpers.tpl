@@ -102,7 +102,12 @@ the listener name so the controller can map it back.
 {{- else -}}
 {{- $ports := list -}}
 {{- $seen := dict -}}
-{{- range .Values.gateway.listeners }}
+{{- /* Listeners live on the Gateway and, with ListenerSets, in objects of their
+       own: both have to reach the Service or the delegated listener is dead. */ -}}
+{{- $all := list -}}
+{{- range .Values.gateway.listeners }}{{- $all = append $all . }}{{- end -}}
+{{- range .Values.listenerSets }}{{- range .listeners }}{{- $all = append $all . }}{{- end }}{{- end -}}
+{{- range $all }}
 {{- $protocol := "TCP" -}}
 {{- $appProtocol := "tcp" -}}
 {{- if eq (upper .protocol) "UDP" }}{{ $protocol = "UDP" }}{{ $appProtocol = "udp" }}{{ end -}}
@@ -162,7 +167,10 @@ ClusterIP
 {{- define "caddy-gateway.listenerPorts" -}}
 {{- $out := list -}}
 {{- $seen := dict -}}
-{{- range .Values.gateway.listeners }}
+{{- $all := list -}}
+{{- range .Values.gateway.listeners }}{{- $all = append $all . }}{{- end -}}
+{{- range .Values.listenerSets }}{{- range .listeners }}{{- $all = append $all . }}{{- end }}{{- end -}}
+{{- range $all }}
 {{- $protocol := "TCP" -}}
 {{- if eq (upper .protocol) "UDP" }}{{ $protocol = "UDP" }}{{ end -}}
 {{- $key := printf "%d/%s" (int .port) $protocol -}}
