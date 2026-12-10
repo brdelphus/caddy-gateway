@@ -68,7 +68,7 @@ func listenerStatuses(ctx context.Context, c client.Client, gw *gatewayv1.Gatewa
 		}
 
 		// ResolvedRefs: every certificateRef must point at a Secret we can read.
-		if reason, message, ok := resolveCertificateRefs(ctx, c, gw, l); !ok {
+		if reason, message, ok := resolveCertificateRefs(ctx, c, gw.Namespace, l); !ok {
 			ls.Conditions = append(ls.Conditions, metav1.Condition{
 				Type:    string(gatewayv1.ListenerConditionResolvedRefs),
 				Status:  metav1.ConditionFalse,
@@ -122,15 +122,132 @@ func listenerStatuses(ctx context.Context, c client.Client, gw *gatewayv1.Gatewa
 	return statuses
 }
 
-// normalizeConditions stamps the observed generation and a transition time on
-// every condition, so the API server accepts them.
+// listenerEntryStatuses builds `ListenerSet.status.listeners`.
+//
+// A ListenerSet is programmed into the same data plane as its parent Gateway, so
+// each of its listeners gets the same conditions the Gateway reports for its
+// own. The parent's listeners take part in the conflict check because both lists
+// are concatenated when the config is generated; nothing else about the parent
+// is exposed, so a set cannot read back what it is not allowed to see.
+func listenerEntryStatuses(ctx context.Context, c client.Client, ls *gatewayv1.ListenerSet, gw *gatewayv1.Gateway, routes attachedRouteSets, programmed metav1.Condition) []gatewayv1.ListenerEntryStatus {
+	entries := make([]gatewayv1.ListenerEntryStatus, 0, len(ls.Spec.Listeners))
+
+	for _, e := range ls.Spec.Listeners {
+		l := listenerOfEntry(e)
+		status := gatewayv1.ListenerEntryStatus{
+			Name:           e.Name,
+			SupportedKinds: supportedKindsForListener(l),
+			AttachedRoutes: routes.countForListenerSet(gw, e),
+			// Seed with what the entry already reports so a condition that did
+			// not change keeps its transition time. Rewriting it every pass
+			// would bump the resource version on every reconcile, and the
+			// Gateway watches ListenerSets.
+			Conditions: previousEntryConditions(ls, e.Name),
+		}
+		set := func(conditionType gatewayv1.ListenerConditionType, condStatus metav1.ConditionStatus, reason gatewayv1.ListenerConditionReason, message string) {
+			meta.SetStatusCondition(&status.Conditions, metav1.Condition{
+				Type:               string(conditionType),
+				Status:             condStatus,
+				Reason:             string(reason),
+				Message:            message,
+				ObservedGeneration: ls.GetGeneration(),
+			})
+		}
+
+		// Accepted: the listener is something we can actually program.
+		if len(status.SupportedKinds) == 0 {
+			set(gatewayv1.ListenerConditionAccepted, metav1.ConditionFalse, gatewayv1.ListenerReasonUnsupportedProtocol,
+				fmt.Sprintf("Protocol %q is not supported by this Gateway", l.Protocol))
+		} else {
+			set(gatewayv1.ListenerConditionAccepted, metav1.ConditionTrue, gatewayv1.ListenerReasonAccepted, "Listener accepted")
+		}
+
+		// ResolvedRefs: the certificateRefs resolve inside the ListenerSet's own
+		// namespace, not the Gateway's.
+		if reason, message, ok := resolveCertificateRefs(ctx, c, ls.Namespace, l); !ok {
+			set(gatewayv1.ListenerConditionResolvedRefs, metav1.ConditionFalse, reason, message)
+		} else {
+			set(gatewayv1.ListenerConditionResolvedRefs, metav1.ConditionTrue, gatewayv1.ListenerReasonResolvedRefs, "All references resolved")
+		}
+
+		// Conflicted: same port with overlapping hostnames, against the parent
+		// Gateway's listeners and the siblings in this set.
+		if conflict := conflictingAmong(mergedListeners(ls, gw.Spec.Listeners, e), l); conflict != "" {
+			set(gatewayv1.ListenerConditionConflicted, metav1.ConditionTrue, gatewayv1.ListenerReasonHostnameConflict,
+				fmt.Sprintf("Listener conflicts with listener %q: both use port %d with overlapping hostnames", conflict, l.Port))
+			set(gatewayv1.ListenerConditionAccepted, metav1.ConditionFalse, gatewayv1.ListenerReasonHostnameConflict,
+				fmt.Sprintf("Listener conflicts with listener %q", conflict))
+		} else {
+			set(gatewayv1.ListenerConditionConflicted, metav1.ConditionFalse, gatewayv1.ListenerReasonNoConflicts, "No conflicts")
+		}
+
+		// Programmed mirrors the ListenerSet-level condition.
+		set(gatewayv1.ListenerConditionProgrammed, programmed.Status, gatewayv1.ListenerConditionReason(programmed.Reason), programmed.Message)
+
+		entries = append(entries, status)
+	}
+
+	return entries
+}
+
+// normalizeConditions fills in what the API server requires of a condition and
+// nothing else: a condition that was already stamped keeps its transition time,
+// so an unchanged status does not look like a change and trigger another pass.
 func normalizeConditions(conditions []metav1.Condition, generation int64) []metav1.Condition {
 	now := metav1.NewTime(time.Now())
 	for i := range conditions {
-		conditions[i].LastTransitionTime = now
-		conditions[i].ObservedGeneration = generation
+		if conditions[i].LastTransitionTime.IsZero() {
+			conditions[i].LastTransitionTime = now
+		}
+		if conditions[i].ObservedGeneration == 0 {
+			conditions[i].ObservedGeneration = generation
+		}
 	}
 	return conditions
+}
+
+// previousEntryConditions returns the conditions currently reported for one
+// listener of the set, so unchanged ones keep their transition time.
+func previousEntryConditions(ls *gatewayv1.ListenerSet, name gatewayv1.SectionName) []metav1.Condition {
+	for _, entry := range ls.Status.Listeners {
+		if entry.Name != name {
+			continue
+		}
+		if len(entry.Conditions) == 0 {
+			return nil
+		}
+		return append([]metav1.Condition(nil), entry.Conditions...)
+	}
+	return nil
+}
+
+// mergedListeners returns the listeners a conflict check for `self` has to look
+// at: the parent Gateway's plus this set's siblings. The entry itself is left
+// out — ListenerSet and Gateway listener names may collide, so identity cannot
+// be decided by name alone.
+func mergedListeners(ls *gatewayv1.ListenerSet, parentListeners []gatewayv1.Listener, self gatewayv1.ListenerEntry) []gatewayv1.Listener {
+	merged := make([]gatewayv1.Listener, 0, len(parentListeners)+len(ls.Spec.Listeners))
+	merged = append(merged, parentListeners...)
+	for _, e := range ls.Spec.Listeners {
+		if e.Name == self.Name {
+			continue
+		}
+		merged = append(merged, listenerOfEntry(e))
+	}
+	return merged
+}
+
+// listenerOfEntry turns a ListenerSet entry into the Listener shape the shared
+// condition helpers work on.
+func listenerOfEntry(e gatewayv1.ListenerEntry) gatewayv1.Listener {
+	return gatewayv1.Listener{
+		Name:          e.Name,
+		Hostname:      e.Hostname,
+		Port:          e.Port,
+		Protocol:      e.Protocol,
+		TLS:           e.TLS,
+		AllowedRoutes: e.AllowedRoutes,
+	}
 }
 
 // supportedKindsForListener returns the route kinds a listener can attach.
@@ -168,8 +285,9 @@ func supportedKindsForListener(l gatewayv1.Listener) []gatewayv1.RouteGroupKind 
 }
 
 // resolveCertificateRefs verifies that every certificateRef of a listener can
-// be resolved to a Secret in the Gateway's namespace.
-func resolveCertificateRefs(ctx context.Context, c client.Client, gw *gatewayv1.Gateway, l gatewayv1.Listener) (gatewayv1.ListenerConditionReason, string, bool) {
+// be resolved to a Secret in `namespace` (the namespace of the object that owns
+// the listener: the Gateway, or the ListenerSet).
+func resolveCertificateRefs(ctx context.Context, c client.Client, namespace string, l gatewayv1.Listener) (gatewayv1.ListenerConditionReason, string, bool) {
 	if l.TLS == nil || len(l.TLS.CertificateRefs) == 0 {
 		// Nothing to resolve: certificates may come from automation.
 		return "", "", true
@@ -183,12 +301,12 @@ func resolveCertificateRefs(ctx context.Context, c client.Client, gw *gatewayv1.
 			return gatewayv1.ListenerReasonInvalidCertificateRef, fmt.Sprintf("certificateRef %q is not a Secret", ref.Name), false
 		}
 
-		ns := gw.Namespace
+		ns := namespace
 		if ref.Namespace != nil {
 			ns = string(*ref.Namespace)
 		}
-		if ns != gw.Namespace {
-			return gatewayv1.ListenerReasonInvalidCertificateRef, fmt.Sprintf("certificateRef %q must live in the Gateway namespace %q", ref.Name, gw.Namespace), false
+		if ns != namespace {
+			return gatewayv1.ListenerReasonInvalidCertificateRef, fmt.Sprintf("certificateRef %q must live in namespace %q", ref.Name, namespace), false
 		}
 
 		secret := &corev1.Secret{}
@@ -206,7 +324,15 @@ func resolveCertificateRefs(ctx context.Context, c client.Client, gw *gatewayv1.
 // conflictingListener reports the name of another listener that clashes with
 // this one: same port and overlapping hostnames.
 func conflictingListener(gw *gatewayv1.Gateway, l gatewayv1.Listener) gatewayv1.SectionName {
-	for _, other := range gw.Spec.Listeners {
+	return conflictingAmong(gw.Spec.Listeners, l)
+}
+
+// conflictingAmong reports the name of the first listener in `listeners` that
+// clashes with `l`. The Gateway's own listeners and those of its ListenerSets
+// are concatenated when the config is programmed, so a set listener has to be
+// checked against both lists.
+func conflictingAmong(listeners []gatewayv1.Listener, l gatewayv1.Listener) gatewayv1.SectionName {
+	for _, other := range listeners {
 		if other.Name == l.Name {
 			continue
 		}
@@ -275,6 +401,15 @@ func (r attachedRouteSets) countForListener(gw *gatewayv1.Gateway, l gatewayv1.L
 	}
 
 	return n
+}
+
+// countForListenerSet returns how many routes have a parentRef selecting this
+// listener of the ListenerSet.
+//
+// A route names the Gateway as its parent, never the set, so the count is the
+// Gateway's: what makes the listener real is that the parent carries it.
+func (r attachedRouteSets) countForListenerSet(gw *gatewayv1.Gateway, e gatewayv1.ListenerEntry) int32 {
+	return r.countForListener(gw, listenerOfEntry(e))
 }
 
 // parentRefsSelectListener reports whether any parentRef of a route points at

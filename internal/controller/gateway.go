@@ -22,6 +22,7 @@ import (
 	"github.com/matthewpi/certwatcher"
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -137,6 +138,14 @@ func (r *GatewayReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		).
 		Watches(&gatewayv1alpha3.BackendTLSPolicy{}, r.enqueueRequestForTLSPolicy()).
 		Watches(
+			// A ListenerSet edit — a new listener, a different hostname or
+			// allowedRoutes — used to reach the data plane only when something
+			// else happened to re-queue the Gateway, and left routes stuck at
+			// NotAllowedByListeners until the controller restarted.
+			&gatewayv1.ListenerSet{},
+			r.enqueueRequestForOwningListenerSet(),
+		).
+		Watches(
 			&corev1.Secret{},
 			r.enqueueRequestForTLSSecret(),
 			builder.WithPredicates(predicate.NewPredicateFuncs(r.usedInGateway)),
@@ -198,9 +207,15 @@ func (r *GatewayReconciler) listenerSetsFor(
 
 // markListenerSetsProgrammed reports the attached ListenerSets as accepted and
 // programmed: they share the fate of the Gateway that carries their listeners.
-func (r *GatewayReconciler) markListenerSetsProgrammed(ctx context.Context, sets []gatewayv1.ListenerSet) {
+//
+// Each listener of the set gets its own entry in `status.listeners`, the way the
+// Gateway's listeners do. Without it a delegated listener that cannot be
+// programmed — an unsupported protocol, a certificate that does not resolve, a
+// port that clashes with one of the Gateway's own — has no condition to read.
+func (r *GatewayReconciler) markListenerSetsProgrammed(ctx context.Context, gw *gatewayv1.Gateway, sets []gatewayv1.ListenerSet, routes attachedRouteSets) {
 	for i := range sets {
 		ls := &sets[i]
+		before := ls.Status.DeepCopy()
 
 		meta.SetStatusCondition(&ls.Status.Conditions, metav1.Condition{
 			Type:    string(gatewayv1.ListenerSetConditionAccepted),
@@ -214,6 +229,16 @@ func (r *GatewayReconciler) markListenerSetsProgrammed(ctx context.Context, sets
 			Reason:  string(gatewayv1.ListenerSetReasonProgrammed),
 			Message: "ListenerSet has been programmed",
 		})
+		ls.Status.Listeners = listenerEntryStatuses(ctx, r.Client, ls, gw, routes, metav1.Condition{
+			Status:  metav1.ConditionTrue,
+			Reason:  string(gatewayv1.ListenerReasonProgrammed),
+			Message: "Listener programmed",
+		})
+		// The Gateway watches ListenerSets, so a status write that changes
+		// nothing would enqueue another reconcile for every route attached.
+		if equality.Semantic.DeepEqual(before, &ls.Status) {
+			continue
+		}
 		if err := r.Client.Status().Update(ctx, ls); err != nil {
 			ctrl.LoggerFrom(ctx).Error(err, "Unable to update ListenerSet status", "listenerset", ls.Name)
 		}
@@ -516,7 +541,7 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	}
 	// The attached sets share the fate of the Gateway: they are programmed as
 	// soon as the config this Gateway generated reached the data plane.
-	r.markListenerSetsProgrammed(ctx, listenerSets)
+	r.markListenerSetsProgrammed(ctx, gw, listenerSets, sets)
 
 	log.Info("Successfully reconciled Gateway")
 	return ctrl.Result{}, nil
@@ -632,6 +657,32 @@ func (r *GatewayReconciler) enqueueRequestForOwningResource() handler.EventHandl
 				},
 			},
 		}
+	})
+}
+
+// enqueueRequestForOwningListenerSet re-queues the Gateway a ListenerSet points
+// at, so an edit to the set is programmed without waiting for an unrelated event.
+func (r *GatewayReconciler) enqueueRequestForOwningListenerSet() handler.EventHandler {
+	return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request {
+		ls, ok := o.(*gatewayv1.ListenerSet)
+		if !ok {
+			return nil
+		}
+
+		namespace := gateway.NamespaceDerefOr(ls.Spec.ParentRef.Namespace, ls.Namespace)
+		log.FromContext(ctx).V(3).Info(
+			"Enqueued Gateway for ListenerSet",
+			"listenerset", ls.Name,
+			"gateway", ls.Spec.ParentRef.Name,
+			"namespace", namespace,
+		)
+
+		return []reconcile.Request{{
+			NamespacedName: types.NamespacedName{
+				Namespace: namespace,
+				Name:      string(ls.Spec.ParentRef.Name),
+			},
+		}}
 	})
 }
 

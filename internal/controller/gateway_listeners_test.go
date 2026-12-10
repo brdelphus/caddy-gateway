@@ -306,3 +306,143 @@ func TestHostnamesOverlap(t *testing.T) {
 		}
 	}
 }
+
+func listenerTestSet(listeners ...gatewayv1.ListenerEntry) *gatewayv1.ListenerSet {
+	group := gatewayv1.Group(gatewayv1.GroupName)
+	kind := gatewayv1.Kind("ListenerSet")
+	return &gatewayv1.ListenerSet{
+		ObjectMeta: metav1.ObjectMeta{Name: "edge", Namespace: "caddy-system"},
+		Spec: gatewayv1.ListenerSetSpec{
+			ParentRef: gatewayv1.ParentGatewayReference{
+				Group: &group,
+				Kind:  &kind,
+				Name:  "caddy",
+			},
+			Listeners: listeners,
+		},
+	}
+}
+
+func listenerEntryCondition(t *testing.T, entry gatewayv1.ListenerEntryStatus, conditionType gatewayv1.ListenerConditionType) metav1.Condition {
+	t.Helper()
+	for _, c := range entry.Conditions {
+		if c.Type == string(conditionType) {
+			return c
+		}
+	}
+	t.Fatalf("listener entry %q has no %q condition, got %+v", entry.Name, conditionType, entry.Conditions)
+	return metav1.Condition{}
+}
+
+// A ListenerSet has to report per-listener status the same way the Gateway does:
+// without it a delegated listener that cannot be programmed has no condition to
+// read, and the only symptom is a route that never attaches.
+func TestListenerEntryStatuses(t *testing.T) {
+	gw := &gatewayv1.Gateway{
+		ObjectMeta: metav1.ObjectMeta{Name: "caddy", Namespace: "caddy-system"},
+		Spec: gatewayv1.GatewaySpec{
+			Listeners: []gatewayv1.Listener{{Name: "http", Port: 80, Protocol: gatewayv1.HTTPProtocolType}},
+		},
+	}
+
+	ls := listenerTestSet(
+		gatewayv1.ListenerEntry{Name: "edge-http", Port: 80, Protocol: gatewayv1.HTTPProtocolType},
+		gatewayv1.ListenerEntry{Name: "edge-weird", Port: 1234, Protocol: gatewayv1.ProtocolType("SCTP")},
+		gatewayv1.ListenerEntry{
+			Name:     "edge-tls",
+			Port:     8443,
+			Protocol: gatewayv1.HTTPSProtocolType,
+			TLS: &gatewayv1.ListenerTLSConfig{
+				Mode:            ptr(gatewayv1.TLSModeTerminate),
+				CertificateRefs: []gatewayv1.SecretObjectReference{{Name: "missing"}},
+			},
+		},
+	)
+
+	// The route names the Gateway, and picks the delegated listener by name.
+	route := gatewayv1.HTTPRoute{
+		ObjectMeta: metav1.ObjectMeta{Name: "edge-route", Namespace: "lab-apps"},
+		Spec: gatewayv1.HTTPRouteSpec{CommonRouteSpec: gatewayv1.CommonRouteSpec{
+			ParentRefs: []gatewayv1.ParentReference{{
+				Name:        "caddy",
+				Namespace:   ptr(gatewayv1.Namespace("caddy-system")),
+				SectionName: ptr(gatewayv1.SectionName("edge-http")),
+			}},
+		}},
+	}
+
+	c := fake.NewClientBuilder().WithScheme(listenerTestScheme(t)).Build()
+	statuses := listenerEntryStatuses(context.Background(), c, ls, gw, attachedRouteSets{http: []gatewayv1.HTTPRoute{route}}, programmedCondition())
+	if len(statuses) != 3 {
+		t.Fatalf("expected 3 listener entries, got %d", len(statuses))
+	}
+
+	byName := map[gatewayv1.SectionName]gatewayv1.ListenerEntryStatus{}
+	for _, s := range statuses {
+		byName[s.Name] = s
+	}
+
+	httpEntry := byName["edge-http"]
+	if httpEntry.AttachedRoutes != 1 {
+		t.Fatalf("edge-http attached routes = %d, want 1", httpEntry.AttachedRoutes)
+	}
+	// The parent Gateway has a listener on the same port with no hostname: the
+	// two can match the same request.
+	if c := listenerEntryCondition(t, httpEntry, gatewayv1.ListenerConditionConflicted); c.Status != metav1.ConditionTrue {
+		t.Fatalf("expected edge-http conflicted=true against the parent listener, got %+v", c)
+	}
+	if c := listenerEntryCondition(t, httpEntry, gatewayv1.ListenerConditionAccepted); c.Status != metav1.ConditionFalse {
+		t.Fatalf("expected edge-http accepted=false on a conflict, got %+v", c)
+	}
+	if c := listenerEntryCondition(t, httpEntry, gatewayv1.ListenerConditionProgrammed); c.Status != metav1.ConditionTrue {
+		t.Fatalf("expected edge-http programmed=true, got %+v", c)
+	}
+
+	weird := byName["edge-weird"]
+	if len(weird.SupportedKinds) != 0 {
+		t.Fatalf("expected no supported kinds for an unknown protocol, got %+v", weird.SupportedKinds)
+	}
+	if c := listenerEntryCondition(t, weird, gatewayv1.ListenerConditionAccepted); c.Reason != string(gatewayv1.ListenerReasonUnsupportedProtocol) {
+		t.Fatalf("expected reason UnsupportedProtocol, got %+v", c)
+	}
+
+	tlsEntry := byName["edge-tls"]
+	if c := listenerEntryCondition(t, tlsEntry, gatewayv1.ListenerConditionResolvedRefs); c.Status != metav1.ConditionFalse {
+		t.Fatalf("expected resolvedRefs=false for the missing secret, got %+v", c)
+	}
+	if c := listenerEntryCondition(t, tlsEntry, gatewayv1.ListenerConditionConflicted); c.Status != metav1.ConditionFalse {
+		t.Fatalf("expected no conflict on a free port, got %+v", c)
+	}
+}
+
+// A set listener only clashes with the parent when port and hostnames really
+// overlap.
+func TestListenerEntryStatusesNoConflictAcrossHosts(t *testing.T) {
+	gw := &gatewayv1.Gateway{
+		ObjectMeta: metav1.ObjectMeta{Name: "caddy", Namespace: "caddy-system"},
+		Spec: gatewayv1.GatewaySpec{Listeners: []gatewayv1.Listener{{
+			Name:     "http",
+			Port:     80,
+			Protocol: gatewayv1.HTTPProtocolType,
+			Hostname: ptr(gatewayv1.Hostname("www.delphus.org")),
+		}}},
+	}
+	ls := listenerTestSet(gatewayv1.ListenerEntry{
+		Name:     "edge-http",
+		Port:     80,
+		Protocol: gatewayv1.HTTPProtocolType,
+		Hostname: ptr(gatewayv1.Hostname("edge.delphus.org")),
+	})
+
+	c := fake.NewClientBuilder().WithScheme(listenerTestScheme(t)).Build()
+	statuses := listenerEntryStatuses(context.Background(), c, ls, gw, attachedRouteSets{}, programmedCondition())
+	if len(statuses) != 1 {
+		t.Fatalf("expected 1 listener entry, got %d", len(statuses))
+	}
+	if c := listenerEntryCondition(t, statuses[0], gatewayv1.ListenerConditionConflicted); c.Status != metav1.ConditionFalse {
+		t.Fatalf("expected no conflict, got %+v", c)
+	}
+	if c := listenerEntryCondition(t, statuses[0], gatewayv1.ListenerConditionAccepted); c.Status != metav1.ConditionTrue {
+		t.Fatalf("expected accepted=true, got %+v", c)
+	}
+}

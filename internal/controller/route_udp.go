@@ -98,6 +98,7 @@ func (r *UDPRouteReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		For(&gatewayv1alpha2.UDPRoute{}).
 		Watches(&corev1.Service{}, r.enqueueRequestForBackendService()).
 		Watches(&gatewayv1beta1.ReferenceGrant{}, r.enqueueRequestForReferenceGrant()).
+		Watches(&gatewayv1.ListenerSet{}, r.enqueueRequestForListenerSet()).
 		Watches(
 			&gatewayv1.Gateway{},
 			r.enqueueRequestForGateway(),
@@ -210,6 +211,28 @@ func (r *UDPRouteReconciler) enqueueRequestForBackendService() handler.EventHand
 // TODO: document
 func (r *UDPRouteReconciler) enqueueRequestForGateway() handler.EventHandler {
 	return handler.EnqueueRequestsFromMapFunc(r.enqueueFromIndex(gatewayIndex))
+}
+
+// enqueueRequestForListenerSet re-queues every UDPRoute attached to the Gateway that
+// owns this ListenerSet: the set decides which listeners exist, whether a route
+// is allowed to attach to one of them, and so its Accepted condition.
+func (r *UDPRouteReconciler) enqueueRequestForListenerSet() handler.EventHandler {
+	return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request {
+		ls, ok := o.(*gatewayv1.ListenerSet)
+		if !ok {
+			return nil
+		}
+
+		// A UDPRoute names the Gateway as its parent; the set is reached through
+		// the listeners it contributes to that Gateway.
+		parent := types.NamespacedName{
+			Namespace: gateway.NamespaceDerefOr(ls.Spec.ParentRef.Namespace, ls.Namespace),
+			Name:      string(ls.Spec.ParentRef.Name),
+		}
+		return r.enqueue(ctx, &client.ListOptions{
+			FieldSelector: fields.OneTermEqualSelector(gatewayIndex, parent.String()),
+		})
+	})
 }
 
 // enqueueRequestForReferenceGrant .
