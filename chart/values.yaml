@@ -175,11 +175,42 @@ leaderElection:
 certManager:
   enabled: true
   # Issuer used for the controller's client certificate.
+  # With internalCA.enabled below, the chart creates this Issuer itself; leave
+  # it alone so the two agree.
   issuerName: caddy
   # Issuer | ClusterIssuer
   issuerKind: Issuer
   # Lifetime of the issued certificate.
   duration: 72h
+
+# The chart ships no certificate authority of its own by default: it points at
+# the Issuer named in certManager.issuerName and expects it to exist. Turn this
+# on and the chart creates the whole chain itself, like ingress-nginx does with
+# its self-signed default certificate:
+#
+#   Issuer <name>-selfsigned  (selfSigned)
+#     └─ Certificate <name>-ca (isCA, holds tls.crt/tls.key)
+#         └─ Issuer <name>     (ca, reads that Secret)  ← certManager.issuerName
+#
+# Public certificates are a different concern: keep issuing those from
+# Let's Encrypt with a ClusterIssuer of your own; this CA is only for the
+# controller↔admin-API channel.
+internalCA:
+  # Option A: false — an external Issuer named certManager.issuerName must exist.
+  # Option B: true  — the chart creates the self-signed chain above.
+  enabled: false
+  # Name of the Issuer the controller and the data plane point at. Must match
+  # certManager.issuerName; empty means "use that value".
+  issuerName: ""
+  # Secret holding the CA key pair. Empty means "<issuerName>-ca".
+  secretName: ""
+  # Lifetime of the CA and how long before expiry cert-manager rotates it.
+  duration: 87600h
+  renewBefore: 8760h
+  # CA keys are ECDSA P-256: small, fast, and universally trusted by Go.
+  privateKey:
+    algorithm: ECDSA
+    size: 256
 
 metrics:
   # Expose controller-runtime metrics (reconcile counts, queue depth, errors).

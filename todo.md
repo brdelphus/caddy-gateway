@@ -50,10 +50,14 @@ much damage they do if forgotten.
 
 ## P1 — chart
 
-- [ ] **The internal CA is still a manifest.** The `selfsigned` Issuer →
-      `caddy-selfsigned-ca` Certificate → `caddy` Issuer chain that the data plane's
-      CSI volume needs lives in `example/` as raw YAML. Either express it as chart
-      values or state cert-manager plus that chain as a documented prerequisite.
+- [x] **The chart can build its own internal CA.** `internalCA.enabled=true` renders
+      the `selfSigned` Issuer → CA Certificate (`isCA: true`) → `ca` Issuer chain
+      that the controller and data plane CSI volumes point at, so a fresh namespace
+      no longer sits in `ContainerCreating` waiting for an Issuer nobody created.
+      Off by default: a namespace that already has `certManager.issuerName` must
+      not grow a second authority. Verified on k3s-v3 with a clean release in its
+      own namespace — Issuer and CA `Ready` in 13s, both pods `Running`.
+      Public certificates remain a cluster `ClusterIssuer` outside this chart.
 - [x] **The controller reads the whole route family from `gatewayv1`.** TCPRoute,
       UDPRoute, TLSRoute, BackendTLSPolicy, ReferenceGrant and the rest are consumed
       as `gateway.networking.k8s.io/v1`; no `v1alpha2`/`v1alpha3`/`v1beta1` import

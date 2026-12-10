@@ -43,6 +43,25 @@ directory` when the volume is missing. The referenced Issuer (default
    helm install cert-manager-csi-driver jetstack/cert-manager-csi-driver -n cert-manager
    ```
 
+   That Issuer is the only thing the chart does not create by itself, so a fresh
+   namespace would sit in `ContainerCreating` forever. Set
+   `internalCA.enabled=true` and the chart builds the chain instead — a
+   `selfSigned` Issuer, a CA `Certificate` (`isCA: true`) and the `ca` Issuer
+   that the controller and the data plane point at:
+
+   ```
+   Issuer <name>-selfsigned ──▶ Certificate <name>-ca ──▶ Issuer <name>
+   ```
+
+   This is the ingress-nginx arrangement: a throwaway internal authority for the
+   controller ↔ admin-API channel, while public certificates keep coming from
+   Let's Encrypt through a `ClusterIssuer` of your own. The CA lives for
+   `internalCA.duration` (ten years by default) and cert-manager renews it
+   `renewBefore` ahead; nothing in the chart rotates it by hand.
+
+   Leave `internalCA.enabled=false` when the namespace already has an Issuer
+   named `certManager.issuerName` — a second CA there only confuses operators.
+
    Only set `certManager.enabled=false` if you mount the certificate yourself
    through `extraVolumes`/`extraVolumeMounts`.
 
@@ -150,6 +169,8 @@ The table below is the quick reference.
 | `leaderElection.enabled` / `.leaseName`                                               | `true` / `657d83d7.caddyserver.com`                                               | `--leader-elect` and the lease granted in the Role.                                                                              |
 | `image.registry` / `.repository` / `.tag`                                             | `ghcr.io` / `butlergroup/caddy-gateway` / `latest`                                | Controller image.                                                                                                                |
 | `certManager.*`                                                                       | `enabled: true`, `issuerName: caddy`                                              | Client certificate for the controller (CSI volume).                                                                              |
+| `internalCA.enabled` / `.issuerName`                                                  | `false` / `""` (= `certManager.issuerName`)                                       | Chart creates the `selfSigned` Issuer → CA Certificate → `ca` Issuer chain instead of expecting one.                             |
+| `internalCA.duration` / `.renewBefore`                                                | `87600h` / `8760h`                                                                | Lifetime and renewal window of that internal CA.                                                                                 |
 | `metrics.enabled` / `.port`                                                           | `true` / `8080`                                                                   | Metrics Service.                                                                                                                 |
 | `dataPlane.enabled`                                                                   | `true`                                                                            | Install the Caddy data plane.                                                                                                    |
 | `dataPlane.name`                                                                      | `caddy`                                                                           | Name of the data plane Deployment/Service.                                                                                       |
