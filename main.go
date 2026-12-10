@@ -308,25 +308,24 @@ func checkCRDs(ctx context.Context, cs *clientset.Clientset, log logr.Logger) (*
 	gatewayVersions := make(map[string][]string)
 	gatewayChannels := make(map[string][]string)
 	for _, crd := range filteredCRDs {
-		ver, ok := crd.Annotations["gateway.networking.k8s.io/bundle-version"]
-		if !ok {
-			// TODO: what?
+		// A bundle is expected to label every CRD with the version it came from
+		// and the channel it belongs to. A CRD installed by hand has neither, and
+		// counting the empty string as a value made this check report "multiple
+		// versions/channels" on a cluster with a single bundle.
+		ver := crd.Annotations["gateway.networking.k8s.io/bundle-version"]
+		if ver == "" {
+			log.Info("Gateway API CRD has no bundle-version annotation", "CRD.Kind", crd.Spec.Names.Kind)
 		}
-		channel, ok := crd.Annotations["gateway.networking.k8s.io/channel"]
-		if !ok {
-			// TODO: what?
+		channel := crd.Annotations["gateway.networking.k8s.io/channel"]
+		if channel == "" {
+			log.Info("Gateway API CRD has no channel annotation", "CRD.Kind", crd.Spec.Names.Kind)
 		}
 		log.Info("Found CustomResourceDefinitions", "CRD.Group", crd.Spec.Group, "CRD.Kind", crd.Spec.Names.Kind, "BundleVersion", ver, "Channel", channel)
 
-		if _, ok := gatewayVersions[ver]; !ok {
-			gatewayVersions[ver] = []string{crd.Spec.Names.Kind}
-		} else {
+		if ver != "" {
 			gatewayVersions[ver] = append(gatewayVersions[ver], crd.Spec.Names.Kind)
 		}
-
-		if _, ok := gatewayChannels[channel]; !ok {
-			gatewayChannels[channel] = []string{crd.Spec.Names.Kind}
-		} else {
+		if channel != "" {
 			gatewayChannels[channel] = append(gatewayChannels[channel], crd.Spec.Names.Kind)
 		}
 
