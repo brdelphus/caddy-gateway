@@ -180,8 +180,14 @@ func listenerEntryStatuses(ctx context.Context, c client.Client, ls *gatewayv1.L
 			set(gatewayv1.ListenerConditionConflicted, metav1.ConditionFalse, gatewayv1.ListenerReasonNoConflicts, "No conflicts")
 		}
 
-		// Programmed mirrors the ListenerSet-level condition.
-		set(gatewayv1.ListenerConditionProgrammed, programmed.Status, gatewayv1.ListenerConditionReason(programmed.Reason), programmed.Message)
+		// Programmed mirrors the ListenerSet-level condition, unless this listener
+		// was not accepted: nothing of a rejected listener reaches the data plane,
+		// so saying it was programmed would contradict its own Accepted condition.
+		if rejected, ok := rejectedCondition(status.Conditions); ok {
+			set(gatewayv1.ListenerConditionProgrammed, metav1.ConditionFalse, gatewayv1.ListenerConditionReason(rejected.Reason), rejected.Message)
+		} else {
+			set(gatewayv1.ListenerConditionProgrammed, programmed.Status, gatewayv1.ListenerConditionReason(programmed.Reason), programmed.Message)
+		}
 
 		entries = append(entries, status)
 	}
@@ -203,6 +209,21 @@ func normalizeConditions(conditions []metav1.Condition, generation int64) []meta
 		}
 	}
 	return conditions
+}
+
+// rejectedCondition returns the Accepted condition when it says the listener was
+// not accepted, which is what makes Programmed false.
+func rejectedCondition(conditions []metav1.Condition) (metav1.Condition, bool) {
+	for _, c := range conditions {
+		if c.Type != string(gatewayv1.ListenerConditionAccepted) {
+			continue
+		}
+		if c.Status == metav1.ConditionFalse {
+			return c, true
+		}
+		return metav1.Condition{}, false
+	}
+	return metav1.Condition{}, false
 }
 
 // previousEntryConditions returns the conditions currently reported for one
@@ -371,31 +392,50 @@ func hostnamesOverlap(a, b *gatewayv1.Hostname) bool {
 // countForListener returns how many routes have a parentRef selecting this
 // listener.
 func (r attachedRouteSets) countForListener(gw *gatewayv1.Gateway, l gatewayv1.Listener) int32 {
+	// Only the kinds the listener supports count: a route that names its parent
+	// without a sectionName selects every listener, but an HTTPRoute is not
+	// attached to a TCP one, and reporting it there inflates the number a tenant
+	// reads to know whether anything is actually served.
+	supported := map[string]bool{}
+	for _, k := range supportedKindsForListener(l) {
+		supported[string(k.Kind)] = true
+	}
+
 	var n int32
 
-	for i := range r.http {
-		if parentRefsSelectListener(r.http[i].Spec.ParentRefs, r.http[i].Namespace, gw, l) {
-			n++
+	if supported["HTTPRoute"] {
+		for i := range r.http {
+			if parentRefsSelectListener(r.http[i].Spec.ParentRefs, r.http[i].Namespace, gw, l) {
+				n++
+			}
 		}
 	}
-	for i := range r.grpc {
-		if parentRefsSelectListener(r.grpc[i].Spec.ParentRefs, r.grpc[i].Namespace, gw, l) {
-			n++
+	if supported["GRPCRoute"] {
+		for i := range r.grpc {
+			if parentRefsSelectListener(r.grpc[i].Spec.ParentRefs, r.grpc[i].Namespace, gw, l) {
+				n++
+			}
 		}
 	}
-	for i := range r.tcp {
-		if parentRefsSelectListener(r.tcp[i].Spec.ParentRefs, r.tcp[i].Namespace, gw, l) {
-			n++
+	if supported["TCPRoute"] {
+		for i := range r.tcp {
+			if parentRefsSelectListener(r.tcp[i].Spec.ParentRefs, r.tcp[i].Namespace, gw, l) {
+				n++
+			}
 		}
 	}
-	for i := range r.tls {
-		if parentRefsSelectListener(r.tls[i].Spec.ParentRefs, r.tls[i].Namespace, gw, l) {
-			n++
+	if supported["TLSRoute"] {
+		for i := range r.tls {
+			if parentRefsSelectListener(r.tls[i].Spec.ParentRefs, r.tls[i].Namespace, gw, l) {
+				n++
+			}
 		}
 	}
-	for i := range r.udp {
-		if parentRefsSelectListener(r.udp[i].Spec.ParentRefs, r.udp[i].Namespace, gw, l) {
-			n++
+	if supported["UDPRoute"] {
+		for i := range r.udp {
+			if parentRefsSelectListener(r.udp[i].Spec.ParentRefs, r.udp[i].Namespace, gw, l) {
+				n++
+			}
 		}
 	}
 

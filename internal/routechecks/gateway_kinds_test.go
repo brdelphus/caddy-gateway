@@ -18,12 +18,12 @@ type fakeInput struct {
 	conditions map[string]metav1.Condition
 }
 
-func (f *fakeInput) GetRules() []GenericRule                    { return nil }
-func (f *fakeInput) GetNamespace() string                       { return "demo" }
-func (f *fakeInput) GetClient() client.Client                   { return nil }
-func (f *fakeInput) GetContext() context.Context                { return context.Background() }
+func (f *fakeInput) GetRules() []GenericRule               { return nil }
+func (f *fakeInput) GetNamespace() string                  { return "demo" }
+func (f *fakeInput) GetClient() client.Client              { return nil }
+func (f *fakeInput) GetContext() context.Context           { return context.Background() }
 func (f *fakeInput) GetGrants() []gatewayv1.ReferenceGrant { return nil }
-func (f *fakeInput) GetHostnames() []gatewayv1.Hostname         { return nil }
+func (f *fakeInput) GetHostnames() []gatewayv1.Hostname    { return nil }
 func (f *fakeInput) GetGVK() schema.GroupVersionKind {
 	return schema.GroupVersionKind{
 		Group:   gatewayv1.GroupName,

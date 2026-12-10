@@ -391,8 +391,10 @@ func TestListenerEntryStatuses(t *testing.T) {
 	if c := listenerEntryCondition(t, httpEntry, gatewayv1.ListenerConditionAccepted); c.Status != metav1.ConditionFalse {
 		t.Fatalf("expected edge-http accepted=false on a conflict, got %+v", c)
 	}
-	if c := listenerEntryCondition(t, httpEntry, gatewayv1.ListenerConditionProgrammed); c.Status != metav1.ConditionTrue {
-		t.Fatalf("expected edge-http programmed=true, got %+v", c)
+	// Rejected listener: nothing of it reaches the data plane, so Programmed
+	// cannot claim otherwise.
+	if c := listenerEntryCondition(t, httpEntry, gatewayv1.ListenerConditionProgrammed); c.Status != metav1.ConditionFalse {
+		t.Fatalf("expected edge-http programmed=false on a rejected listener, got %+v", c)
 	}
 
 	weird := byName["edge-weird"]
@@ -441,5 +443,35 @@ func TestListenerEntryStatusesNoConflictAcrossHosts(t *testing.T) {
 	}
 	if c := listenerEntryCondition(t, statuses[0], gatewayv1.ListenerConditionAccepted); c.Status != metav1.ConditionTrue {
 		t.Fatalf("expected accepted=true, got %+v", c)
+	}
+}
+
+// A parentRef without sectionName selects every listener, but a route whose kind
+// the listener does not support is not attached to it: counting it there reports
+// traffic the listener cannot serve.
+func TestCountForListenerRespectsSupportedKinds(t *testing.T) {
+	gw := &gatewayv1.Gateway{
+		ObjectMeta: metav1.ObjectMeta{Name: "caddy", Namespace: "caddy-system"},
+		Spec: gatewayv1.GatewaySpec{Listeners: []gatewayv1.Listener{
+			{Name: "http", Port: 80, Protocol: gatewayv1.HTTPProtocolType},
+			{Name: "tcp", Port: 9000, Protocol: gatewayv1.TCPProtocolType},
+		}},
+	}
+
+	parent := []gatewayv1.ParentReference{{Name: "caddy", Namespace: ptr(gatewayv1.Namespace("caddy-system"))}}
+	routes := attachedRouteSets{
+		http: []gatewayv1.HTTPRoute{{ObjectMeta: metav1.ObjectMeta{Name: "r", Namespace: "lab"}, Spec: gatewayv1.HTTPRouteSpec{
+			CommonRouteSpec: gatewayv1.CommonRouteSpec{ParentRefs: parent},
+		}}},
+		tcp: []gatewayv1.TCPRoute{{ObjectMeta: metav1.ObjectMeta{Name: "t", Namespace: "lab"}, Spec: gatewayv1.TCPRouteSpec{
+			CommonRouteSpec: gatewayv1.CommonRouteSpec{ParentRefs: parent},
+		}}},
+	}
+
+	if got := routes.countForListener(gw, gw.Spec.Listeners[0]); got != 1 {
+		t.Fatalf("http listener attached routes = %d, want 1 (only the HTTPRoute)", got)
+	}
+	if got := routes.countForListener(gw, gw.Spec.Listeners[1]); got != 1 {
+		t.Fatalf("tcp listener attached routes = %d, want 1 (only the TCPRoute)", got)
 	}
 }
