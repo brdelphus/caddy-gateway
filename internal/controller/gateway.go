@@ -375,18 +375,20 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		tls:  tlsRoutes,
 		udp:  udpRoutes,
 	}
+	// A listener delegated through a ListenerSet shares the port space of the
+	// Gateway's own, so the conflict check has to see both sides.
+	listenerSets := r.listenerSetsFor(ctx, gw, grantList.Items)
+
 	// Programmed is unknown until the config reaches the data plane: report the
 	// listeners as pending and fill in the real value once we know it.
 	setListenerStatus := func(c metav1.Condition) {
-		gw.Status.Listeners = listenerStatuses(ctx, r.Client, gw, sets, c)
+		gw.Status.Listeners = listenerStatuses(ctx, r.Client, gw, sets, listenerSets, c)
 	}
 	setListenerStatus(metav1.Condition{
 		Status:  metav1.ConditionFalse,
 		Reason:  "Pending",
 		Message: "Gateway is being programmed",
 	})
-
-	listenerSets := r.listenerSetsFor(ctx, gw, grantList.Items)
 
 	i := &caddy.Input{
 		Gateway:      original,

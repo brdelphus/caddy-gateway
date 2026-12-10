@@ -38,7 +38,7 @@ type attachedRouteSets struct {
 // host/port) looks perfectly healthy and no route is ever told why it was not
 // attached. `programmed` is the Gateway-level Programmed condition, which the
 // per-listener condition mirrors.
-func listenerStatuses(ctx context.Context, c client.Client, gw *gatewayv1.Gateway, routes attachedRouteSets, programmed metav1.Condition) []gatewayv1.ListenerStatus {
+func listenerStatuses(ctx context.Context, c client.Client, gw *gatewayv1.Gateway, routes attachedRouteSets, listenerSets []gatewayv1.ListenerSet, programmed metav1.Condition) []gatewayv1.ListenerStatus {
 	statuses := make([]gatewayv1.ListenerStatus, 0, len(gw.Spec.Listeners))
 
 	for _, l := range gw.Spec.Listeners {
@@ -84,7 +84,7 @@ func listenerStatuses(ctx context.Context, c client.Client, gw *gatewayv1.Gatewa
 		}
 
 		// Conflicted: two listeners cannot share a port with overlapping hosts.
-		if conflict := conflictingListener(gw, l); conflict != "" {
+		if conflict := conflictingListener(gw, delegatedListeners(listenerSets), l); conflict != "" {
 			ls.Conditions = append(ls.Conditions, metav1.Condition{
 				Type:    string(gatewayv1.ListenerConditionConflicted),
 				Status:  metav1.ConditionTrue,
@@ -343,8 +343,34 @@ func resolveCertificateRefs(ctx context.Context, c client.Client, namespace stri
 
 // conflictingListener reports the name of another listener that clashes with
 // this one: same port and overlapping hostnames.
-func conflictingListener(gw *gatewayv1.Gateway, l gatewayv1.Listener) gatewayv1.SectionName {
-	return conflictingAmong(gw.Spec.Listeners, l)
+func conflictingListener(gw *gatewayv1.Gateway, delegated []gatewayv1.Listener, l gatewayv1.Listener) gatewayv1.SectionName {
+	if conflict := conflictingAmong(gw.Spec.Listeners, l); conflict != "" {
+		return conflict
+	}
+	// A delegated listener is separated by its ListenerSet, not by its name: the
+	// same name may legally exist on both sides, so skipping by name here would
+	// hide the clash that matters.
+	for _, other := range delegated {
+		if other.Port != l.Port {
+			continue
+		}
+		if hostnamesOverlap(l.Hostname, other.Hostname) {
+			return other.Name
+		}
+	}
+	return ""
+}
+
+// delegatedListeners flattens the listeners contributed by the attached
+// ListenerSets, so the Gateway can report a clash with one of them.
+func delegatedListeners(sets []gatewayv1.ListenerSet) []gatewayv1.Listener {
+	listeners := make([]gatewayv1.Listener, 0, len(sets))
+	for _, set := range sets {
+		for _, entry := range set.Spec.Listeners {
+			listeners = append(listeners, listenerOfEntry(entry))
+		}
+	}
+	return listeners
 }
 
 // conflictingAmong reports the name of the first listener in `listeners` that

@@ -5,6 +5,7 @@ package controller
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -176,7 +177,7 @@ func TestListenerStatusesAttachedRoutes(t *testing.T) {
 	}
 
 	c := fake.NewClientBuilder().WithScheme(listenerTestScheme(t)).Build()
-	statuses := listenerStatuses(context.Background(), c, gw, sets, programmedCondition())
+	statuses := listenerStatuses(context.Background(), c, gw, sets, nil, programmedCondition())
 	if len(statuses) != 2 {
 		t.Fatalf("expected 2 listener statuses, got %d", len(statuses))
 	}
@@ -217,7 +218,7 @@ func TestListenerStatusesResolvedRefsMissingSecret(t *testing.T) {
 
 	// Missing secret: ResolvedRefs must be false, and the listener must say why.
 	c := fake.NewClientBuilder().WithScheme(listenerTestScheme(t)).Build()
-	statuses := listenerStatuses(context.Background(), c, gw, attachedRouteSets{}, programmedCondition())
+	statuses := listenerStatuses(context.Background(), c, gw, attachedRouteSets{}, nil, programmedCondition())
 	cond := conditionOf(t, statuses[0], gatewayv1.ListenerConditionResolvedRefs)
 	if cond.Status != metav1.ConditionFalse {
 		t.Fatalf("expected resolvedRefs=false for a missing secret, got %+v", cond)
@@ -231,7 +232,7 @@ func TestListenerStatusesResolvedRefsMissingSecret(t *testing.T) {
 		WithScheme(listenerTestScheme(t)).
 		WithObjects(listenerTestSecret("gateway-tls")).
 		Build()
-	statuses = listenerStatuses(context.Background(), c, gw, attachedRouteSets{}, programmedCondition())
+	statuses = listenerStatuses(context.Background(), c, gw, attachedRouteSets{}, nil, programmedCondition())
 	cond = conditionOf(t, statuses[0], gatewayv1.ListenerConditionResolvedRefs)
 	if cond.Status != metav1.ConditionTrue {
 		t.Fatalf("expected resolvedRefs=true with the secret in place, got %+v", cond)
@@ -252,7 +253,7 @@ func TestListenerStatusesConflict(t *testing.T) {
 	)
 
 	c := fake.NewClientBuilder().WithScheme(listenerTestScheme(t)).Build()
-	statuses := listenerStatuses(context.Background(), c, gw, attachedRouteSets{}, programmedCondition())
+	statuses := listenerStatuses(context.Background(), c, gw, attachedRouteSets{}, nil, programmedCondition())
 
 	for _, ls := range statuses {
 		conflicted := conditionOf(t, ls, gatewayv1.ListenerConditionConflicted)
@@ -273,7 +274,7 @@ func TestListenerStatusesNoConflictOnDifferentPorts(t *testing.T) {
 	)
 
 	c := fake.NewClientBuilder().WithScheme(listenerTestScheme(t)).Build()
-	statuses := listenerStatuses(context.Background(), c, gw, attachedRouteSets{}, programmedCondition())
+	statuses := listenerStatuses(context.Background(), c, gw, attachedRouteSets{}, nil, programmedCondition())
 
 	for _, ls := range statuses {
 		if c := conditionOf(t, ls, gatewayv1.ListenerConditionConflicted); c.Status != metav1.ConditionFalse {
@@ -473,5 +474,37 @@ func TestCountForListenerRespectsSupportedKinds(t *testing.T) {
 	}
 	if got := routes.countForListener(gw, gw.Spec.Listeners[1]); got != 1 {
 		t.Fatalf("tcp listener attached routes = %d, want 1 (only the TCPRoute)", got)
+	}
+}
+
+// The Gateway's own listener shares the port space with the delegated ones: when
+// a ListenerSet puts a listener on a port already claimed by a catch-all, both
+// sides are in conflict and both must say so.
+func TestListenerStatusesConflictsWithDelegatedListener(t *testing.T) {
+	gw := &gatewayv1.Gateway{
+		ObjectMeta: metav1.ObjectMeta{Name: "caddy", Namespace: "caddy-system"},
+		Spec: gatewayv1.GatewaySpec{Listeners: []gatewayv1.Listener{
+			{Name: "http", Port: 80, Protocol: gatewayv1.HTTPProtocolType},
+		}},
+	}
+	// A listener delegated from a ListenerSet on the same port, different name.
+	set := *listenerTestSet(gatewayv1.ListenerEntry{
+		Name:     "edge-http",
+		Port:     80,
+		Protocol: gatewayv1.HTTPProtocolType,
+		Hostname: ptr(gatewayv1.Hostname("edge.delphus.org")),
+	})
+
+	c := fake.NewClientBuilder().WithScheme(listenerTestScheme(t)).Build()
+	statuses := listenerStatuses(context.Background(), c, gw, attachedRouteSets{}, []gatewayv1.ListenerSet{set}, programmedCondition())
+	if len(statuses) != 1 {
+		t.Fatalf("expected 1 listener, got %d", len(statuses))
+	}
+	conflict := listenerEntryCondition(t, gatewayv1.ListenerEntryStatus(statuses[0]), gatewayv1.ListenerConditionConflicted)
+	if conflict.Status != metav1.ConditionTrue {
+		t.Fatalf("expected the Gateway listener to report a conflict with the delegated one, got %+v", conflict)
+	}
+	if !strings.Contains(conflict.Message, "edge-http") {
+		t.Fatalf("expected the conflict to name the delegated listener, got %q", conflict.Message)
 	}
 }
