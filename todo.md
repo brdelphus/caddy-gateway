@@ -15,11 +15,20 @@ much damage they do if forgotten.
 - [ ] **`ListenerSet.status.listeners` is never populated.** Accepted and
       Programmed are reported on the object, but the per-listener status list stays
       empty, so a delegated listener has no per-port condition to read.
-- [ ] **The weights guard is not in a released image.** `637bb94` rejects a
-      weighted rule whose backends land in different pools, but no image carries it
-      yet. Rebuild, then confirm at runtime that a rule mixing a plain backend and
-      an `appProtocol` backend with weights makes the route report the error instead
-      of silently sending every request to the first upstream.
+- [x] **The weights guard is verified at runtime.** `637bb94` rejects a weighted
+      rule whose backends land in different pools. `v0.2.75-weights-arm64` carries
+      it: a rule mixing a plain Service and an `appProtocol` Service with weights
+      keeps the config untouched (the previous one stays programmed), the Gateway
+      reports `Programmed=False / Invalid / Failed to generate the Caddy config`,
+      and the controller logs the pools. The same rule against
+      `v0.2.74-master-arm64` rendered two `reverse_proxy` handlers — the second
+      unreachable — with the Gateway reporting `Programmed=True`.
+- [ ] **The guard fails the Gateway, not the route.** A rejected rule leaves the
+      HTTPRoute at `Accepted=True / ResolvedRefs=True`; the only surfaces are the
+      Gateway condition and the controller log, so a tenant who cannot read the
+      Gateway sees a healthy route that never takes effect. Reporting it per route
+      needs the config generator to return per-route errors instead of aborting the
+      whole document.
 - [ ] **Admin API certificate rotation is unverified.** Listener certificates
       were proven to rotate (Secret update → new `load_pem` in the runtime config in
       ~30s, zero restarts), but the admin channel — a short-lived certificate
@@ -33,12 +42,25 @@ much damage they do if forgotten.
       `caddy-selfsigned-ca` Certificate → `caddy` Issuer chain that the data plane's
       CSI volume needs lives in `example/` as raw YAML. Either express it as chart
       values or state cert-manager plus that chain as a documented prerequisite.
+- [ ] **The controller only works against alpha CRD versions.** TCPRoute,
+      UDPRoute, TLSRoute and BackendTLSPolicy are read through
+      `v1alpha2`/`v1alpha3`. A bundle from the standard channel — including the
+      `gateway-api-crd` chart k3s ships in `kube-system` — lists those versions with
+      `served: false`, the controller fails to start its watches (`no matches for
+      kind "TCPRoute" in version "…/v1alpha2"`) and the Gateway stays unreconciled at
+      `Waiting for controller`. The experimental bundle (`experimental-install.yaml`,
+      applied with `--server-side`) is the workaround; the fix is consuming
+      `gatewayv1`, where those kinds graduated.
 - [ ] **Default images do not exist publicly.** Installing with the chart
       defaults leaves both data plane and controller in ImagePullBackOff. The
       install section should say so and show the registry/repository/tag override.
 - [ ] **`service.exposure: loadBalancer` untested at runtime.** Renders, but it
       needs an environment that actually implements a load balancer; otherwise
       `EXTERNAL-IP` stays pending and the mode looks broken rather than unsupported.
+      Observed on a cluster without ServiceLB: the Service sits at `<pending>`, the
+      Gateway never reaches `Programmed`, and the status has to be patched by hand
+      (`--subresource=status`, allowed only because the type is `LoadBalancer` — on
+      `NodePort` the API server rejects it).
 - [ ] **`service.exposure: hostPort` untested at runtime.** Render-tested only.
       It needs a `privileged` namespace (hostPort is rejected even under `baseline`)
       and `dataPlane.replicaCount: 1`; getting either wrong fails in a way that does
