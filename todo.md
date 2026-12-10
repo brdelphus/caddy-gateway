@@ -5,16 +5,28 @@ much damage they do if forgotten.
 
 ## P0 — controller (Go)
 
-- [ ] **ListenerSet changes do not re-trigger route reconciliation.** Editing a
-      ListenerSet — adding a listener, changing `hostname` or `allowedRoutes` —
-      leaves already-attached routes stuck at `NotAllowedByListeners` until the
-      controller restarts. The Gateway reconciler lists ListenerSets on demand, but
-      nothing enqueues on their events: add a `Watches(&gatewayv1.ListenerSet{}, …)`
-      mapping to the owning Gateway, in the Gateway reconciler and in the
-      HTTPRoute/GRPCRoute/TLSRoute/TCPRoute/UDPRoute reconcilers.
-- [ ] **`ListenerSet.status.listeners` is never populated.** Accepted and
-      Programmed are reported on the object, but the per-listener status list stays
-      empty, so a delegated listener has no per-port condition to read.
+- [x] **ListenerSet changes re-trigger route reconciliation.** All five route
+      reconcilers (HTTP, GRPC, TLS, TCP, UDP) now watch `ListenerSet` and re-enqueue
+      every route whose parentRef points at the Gateway that owns the set. Verified
+      at runtime with `v0.2.76-listenerset-arm64`: a route held at
+      `Accepted=False / NotAllowedByListeners` by
+      `allowedRoutes.namespaces.from: Same` flipped to `Accepted=True / Accepted`
+      within 2s of patching the set to `All`, and back to `NotAllowedByListeners`
+      within 2s of reverting — controller restarts: 0.
+      Caveat kept: a route names the Gateway as its parent, never the set
+      (`GetGateway` fetches a Gateway by `parentRef.Name`), so a parentRef with
+      `kind: ListenerSet` reports "gateway does not exist" instead of attaching.
+      Picking a delegated listener works through `sectionName`/`port`.
+- [x] **`ListenerSet.status.listeners` is populated.** Each entry carries
+      `attachedRoutes`, `supportedKinds` and the four conditions (Accepted,
+      ResolvedRefs, Conflicted, Programmed). `allowedRoutes.kinds` wins over the
+      protocol default; certificate refs resolve in the set's namespace; conflicts
+      compare port and overlapping hostnames against both the parent Gateway's
+      listeners and the set's siblings; Programmed mirrors the set-level condition.
+      The write is skipped when the status does not change, and an unchanged
+      condition keeps its transition time — otherwise the new watch would re-enqueue
+      every route on every pass. Verified at runtime: `rv` stable for 20s and zero
+      Gateway reconciles per minute while idle.
 - [x] **The weights guard is verified at runtime.** `637bb94` rejects a weighted
       rule whose backends land in different pools. `v0.2.75-weights-arm64` carries
       it: a rule mixing a plain Service and an `appProtocol` Service with weights

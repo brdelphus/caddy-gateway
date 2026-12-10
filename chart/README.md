@@ -124,10 +124,9 @@ The data plane Service and the container ports are derived from
 `gateway.listeners` **and** every `listenerSets[].listeners`, so a delegated
 listener gets a port without touching the data plane values.
 
-One caveat: an existing route does not re-evaluate its attachment when the
-ListenerSet it depends on changes — the route stays `NotAllowedByListeners`
-until the controller restarts. Restart the controller after editing a
-ListenerSet.
+One caveat: a route names the Gateway as its parent, never the ListenerSet. The
+route picks a delegated listener by `sectionName` or `port`, and the controller
+re-evaluates the attachment whenever the set changes.
 
 ## Values
 
