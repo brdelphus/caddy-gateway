@@ -14,9 +14,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
-	gatewayv1alpha3 "sigs.k8s.io/gateway-api/apis/v1alpha3"
-	gatewayv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 
 	gateway "github.com/butlergroup/caddy-gateway/internal"
 	caddyv2 "github.com/butlergroup/caddy-gateway/internal/caddyv2"
@@ -52,12 +49,12 @@ type Input struct {
 
 	HTTPRoutes []gatewayv1.HTTPRoute
 	GRPCRoutes []gatewayv1.GRPCRoute
-	TCPRoutes  []gatewayv1alpha2.TCPRoute
-	TLSRoutes  []gatewayv1alpha2.TLSRoute
-	UDPRoutes  []gatewayv1alpha2.UDPRoute
+	TCPRoutes  []gatewayv1.TCPRoute
+	TLSRoutes  []gatewayv1.TLSRoute
+	UDPRoutes  []gatewayv1.UDPRoute
 
-	Grants             []gatewayv1beta1.ReferenceGrant
-	BackendTLSPolicies []gatewayv1alpha3.BackendTLSPolicy
+	Grants             []gatewayv1.ReferenceGrant
+	BackendTLSPolicies []gatewayv1.BackendTLSPolicy
 
 	// ListenerSets are the sets attached to this Gateway (see allowedListeners);
 	// their listeners are programmed alongside the Gateway's own.
@@ -79,7 +76,7 @@ type Input struct {
 // grantAllows reports whether a ReferenceGrant stored in targetNamespace lets a
 // route described by `from` reach the object described by `to`. Cross-namespace
 // backend references are only valid when such a grant exists.
-func (i *Input) grantAllows(from gatewayv1beta1.ReferenceGrantFrom, to gatewayv1beta1.ReferenceGrantTo, targetNamespace string) bool {
+func (i *Input) grantAllows(from gatewayv1.ReferenceGrantFrom, to gatewayv1.ReferenceGrantTo, targetNamespace string) bool {
 	for _, grant := range i.Grants {
 		if grant.Namespace != targetNamespace {
 			continue

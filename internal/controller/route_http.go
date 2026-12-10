@@ -24,7 +24,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 
 	gateway "github.com/butlergroup/caddy-gateway/internal"
 	"github.com/butlergroup/caddy-gateway/internal/routechecks"
@@ -101,7 +100,7 @@ func (r *HTTPRouteReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&gatewayv1.HTTPRoute{}).
 		Watches(&corev1.Service{}, r.enqueueRequestForBackendService()).
-		Watches(&gatewayv1beta1.ReferenceGrant{}, r.enqueueRequestForReferenceGrant()).
+		Watches(&gatewayv1.ReferenceGrant{}, r.enqueueRequestForReferenceGrant()).
 		Watches(&gatewayv1.ListenerSet{}, r.enqueueRequestForListenerSet()).
 		Watches(
 			&gatewayv1.Gateway{},
@@ -137,7 +136,7 @@ func (r *HTTPRouteReconciler) Reconcile(ctx context.Context, req ctrl.Request) (
 	// keep its last conditions forever.
 	route.Status.Parents = routechecks.PruneStaleParents(route.Status.Parents, route.Spec.ParentRefs)
 
-	grants := &gatewayv1beta1.ReferenceGrantList{}
+	grants := &gatewayv1.ReferenceGrantList{}
 	if err := r.Client.List(ctx, grants); err != nil {
 		return r.handleReconcileErrorWithStatus(ctx, fmt.Errorf("failed to retrieve reference grants: %w", err), original, route)
 	}

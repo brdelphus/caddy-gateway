@@ -12,9 +12,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
-	gatewayv1alpha3 "sigs.k8s.io/gateway-api/apis/v1alpha3"
-	gatewayv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 )
 
 func listenerTestScheme(t *testing.T) *runtime.Scheme {
@@ -23,9 +20,9 @@ func listenerTestScheme(t *testing.T) *runtime.Scheme {
 	for _, add := range []func(*runtime.Scheme) error{
 		corev1.AddToScheme,
 		gatewayv1.AddToScheme,
-		gatewayv1alpha2.AddToScheme,
-		gatewayv1alpha3.AddToScheme,
-		gatewayv1beta1.AddToScheme,
+		gatewayv1.AddToScheme,
+		gatewayv1.AddToScheme,
+		gatewayv1.AddToScheme,
 	} {
 		if err := add(scheme); err != nil {
 			t.Fatalf("adding to scheme: %v", err)

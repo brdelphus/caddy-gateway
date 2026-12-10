@@ -19,8 +19,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1alpha3 "sigs.k8s.io/gateway-api/apis/v1alpha3"
-	gatewayv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 
 	gateway "github.com/butlergroup/caddy-gateway/internal"
 	caddy "github.com/butlergroup/caddy-gateway/internal/caddyv2"
@@ -360,12 +358,12 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 					mirrorRefName := bor.Name
 					mirrorName := string(bor.Name)
 					if mirrorNamespace != hr.Namespace && !i.grantAllows(
-						gatewayv1beta1.ReferenceGrantFrom{
+						gatewayv1.ReferenceGrantFrom{
 							Group:     gatewayv1.Group(gatewayv1.GroupName),
 							Kind:      gatewayv1.Kind("HTTPRoute"),
 							Namespace: gatewayv1.Namespace(hr.Namespace),
 						},
-						gatewayv1beta1.ReferenceGrantTo{
+						gatewayv1.ReferenceGrantTo{
 							Group: gatewayv1.Group(""),
 							Kind:  gatewayv1.Kind("Service"),
 							Name:  &mirrorRefName,
@@ -448,12 +446,12 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 					// traffic: the Gateway still programmed the upstream, so any
 					// namespace could route to another namespace's Services.
 					if backendNamespace != hr.Namespace && !i.grantAllows(
-						gatewayv1beta1.ReferenceGrantFrom{
+						gatewayv1.ReferenceGrantFrom{
 							Group:     gatewayv1.Group(gatewayv1.GroupName),
 							Kind:      gatewayv1.Kind("HTTPRoute"),
 							Namespace: gatewayv1.Namespace(hr.Namespace),
 						},
-						gatewayv1beta1.ReferenceGrantTo{
+						gatewayv1.ReferenceGrantTo{
 							Group: gatewayv1.Group(""),
 							Kind:  gatewayv1.Kind("Service"),
 							Name:  &backendName,
@@ -489,7 +487,7 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 						break
 					}
 
-					var bTLSPolicy gatewayv1alpha3.BackendTLSPolicy
+					var bTLSPolicy gatewayv1.BackendTLSPolicy
 					for _, btp := range i.BackendTLSPolicies {
 						// A policy only applies to Services in its own namespace;
 						// matching on the name alone hands a route the policy of

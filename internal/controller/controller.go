@@ -17,7 +17,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
 
 	gateway "github.com/butlergroup/caddy-gateway/internal"
 )
@@ -99,23 +98,23 @@ func onlyStatusChanged() predicate.Predicate {
 					return false
 				}
 				return !cmp.Equal(o.Status, n.Status, option)
-			case *gatewayv1alpha2.TCPRoute:
-				o, _ := e.ObjectOld.(*gatewayv1alpha2.TCPRoute)
-				n, ok := e.ObjectNew.(*gatewayv1alpha2.TCPRoute)
+			case *gatewayv1.TCPRoute:
+				o, _ := e.ObjectOld.(*gatewayv1.TCPRoute)
+				n, ok := e.ObjectNew.(*gatewayv1.TCPRoute)
 				if !ok {
 					return false
 				}
 				return !cmp.Equal(o.Status, n.Status, option)
-			case *gatewayv1alpha2.TLSRoute:
-				o, _ := e.ObjectOld.(*gatewayv1alpha2.TLSRoute)
-				n, ok := e.ObjectNew.(*gatewayv1alpha2.TLSRoute)
+			case *gatewayv1.TLSRoute:
+				o, _ := e.ObjectOld.(*gatewayv1.TLSRoute)
+				n, ok := e.ObjectNew.(*gatewayv1.TLSRoute)
 				if !ok {
 					return false
 				}
 				return !cmp.Equal(o.Status, n.Status, option)
-			case *gatewayv1alpha2.UDPRoute:
-				o, _ := e.ObjectOld.(*gatewayv1alpha2.UDPRoute)
-				n, ok := e.ObjectNew.(*gatewayv1alpha2.UDPRoute)
+			case *gatewayv1.UDPRoute:
+				o, _ := e.ObjectOld.(*gatewayv1.UDPRoute)
+				n, ok := e.ObjectNew.(*gatewayv1.UDPRoute)
 				if !ok {
 					return false
 				}

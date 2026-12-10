@@ -11,7 +11,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 )
 
 type fakeInput struct {
@@ -23,7 +22,7 @@ func (f *fakeInput) GetRules() []GenericRule                    { return nil }
 func (f *fakeInput) GetNamespace() string                       { return "demo" }
 func (f *fakeInput) GetClient() client.Client                   { return nil }
 func (f *fakeInput) GetContext() context.Context                { return context.Background() }
-func (f *fakeInput) GetGrants() []gatewayv1beta1.ReferenceGrant { return nil }
+func (f *fakeInput) GetGrants() []gatewayv1.ReferenceGrant { return nil }
 func (f *fakeInput) GetHostnames() []gatewayv1.Hostname         { return nil }
 func (f *fakeInput) GetGVK() schema.GroupVersionKind {
 	return schema.GroupVersionKind{

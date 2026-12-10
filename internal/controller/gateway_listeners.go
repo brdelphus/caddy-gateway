@@ -16,7 +16,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
 
 	gateway "github.com/butlergroup/caddy-gateway/internal"
 )
@@ -26,9 +25,9 @@ import (
 type attachedRouteSets struct {
 	http []gatewayv1.HTTPRoute
 	grpc []gatewayv1.GRPCRoute
-	tcp  []gatewayv1alpha2.TCPRoute
-	tls  []gatewayv1alpha2.TLSRoute
-	udp  []gatewayv1alpha2.UDPRoute
+	tcp  []gatewayv1.TCPRoute
+	tls  []gatewayv1.TLSRoute
+	udp  []gatewayv1.UDPRoute
 }
 
 // listenerStatuses builds the `Gateway.status.listeners` entry for every

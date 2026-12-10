@@ -9,7 +9,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
 
 	gateway "github.com/butlergroup/caddy-gateway/internal"
 )
@@ -42,7 +41,7 @@ func CheckBackend(input Input) (bool, error) {
 		for _, be := range rule.GetBackendRefs() {
 			if !gateway.IsService(be.BackendObjectReference) {
 				input.SetAllParentCondition(metav1.Condition{
-					Type:    string(gatewayv1alpha2.RouteConditionResolvedRefs),
+					Type:    string(gatewayv1.RouteConditionResolvedRefs),
 					Status:  metav1.ConditionFalse,
 					Reason:  string(gatewayv1.RouteReasonInvalidKind),
 					Message: "Unsupported backend kind " + string(*be.Kind),
@@ -53,7 +52,7 @@ func CheckBackend(input Input) (bool, error) {
 			}
 			if be.BackendObjectReference.Port == nil {
 				input.SetAllParentCondition(metav1.Condition{
-					Type:    string(gatewayv1alpha2.RouteConditionResolvedRefs),
+					Type:    string(gatewayv1.RouteConditionResolvedRefs),
 					Status:  metav1.ConditionFalse,
 					Reason:  string(gatewayv1.RouteReasonInvalidKind),
 					Message: "Must have port for backend object reference",

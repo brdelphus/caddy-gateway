@@ -12,7 +12,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
 
 	gateway "github.com/butlergroup/caddy-gateway/internal"
 )
@@ -55,11 +54,11 @@ func tlsListener(name string, port gatewayv1.PortNumber, hostname string, mode *
 	return l
 }
 
-func tlsRoute(namespace, listenerName, hostname, backend string) gatewayv1alpha2.TLSRoute {
+func tlsRoute(namespace, listenerName, hostname, backend string) gatewayv1.TLSRoute {
 	section := gatewayv1.SectionName(listenerName)
-	return gatewayv1alpha2.TLSRoute{
+	return gatewayv1.TLSRoute{
 		ObjectMeta: metav1.ObjectMeta{Name: "tls-" + listenerName, Namespace: namespace},
-		Spec: gatewayv1alpha2.TLSRouteSpec{
+		Spec: gatewayv1.TLSRouteSpec{
 			CommonRouteSpec: gatewayv1.CommonRouteSpec{
 				ParentRefs: []gatewayv1.ParentReference{{
 					Name:        "caddy",
@@ -68,7 +67,7 @@ func tlsRoute(namespace, listenerName, hostname, backend string) gatewayv1alpha2
 				}},
 			},
 			Hostnames: []gatewayv1.Hostname{gatewayv1.Hostname(hostname)},
-			Rules: []gatewayv1alpha2.TLSRouteRule{{
+			Rules: []gatewayv1.TLSRouteRule{{
 				BackendRefs: []gatewayv1.BackendRef{{
 					BackendObjectReference: gatewayv1.BackendObjectReference{
 						Name: gatewayv1.ObjectName(backend),
@@ -87,7 +86,7 @@ func tlsPtrNamespace(ns string) *gatewayv1.Namespace {
 
 func tlsPtrPort(p gatewayv1.PortNumber) *gatewayv1.PortNumber { return &p }
 
-func tlsTestInput(t *testing.T, listeners []gatewayv1.Listener, routes []gatewayv1alpha2.TLSRoute) *Input {
+func tlsTestInput(t *testing.T, listeners []gatewayv1.Listener, routes []gatewayv1.TLSRoute) *Input {
 	t.Helper()
 
 	scheme := runtime.NewScheme()
@@ -125,7 +124,7 @@ func tlsTestInput(t *testing.T, listeners []gatewayv1.Listener, routes []gateway
 func TestTLSListenerTerminateLoadsTheListenerCertificate(t *testing.T) {
 	input := tlsTestInput(t,
 		[]gatewayv1.Listener{tlsListener("terminate", 8444, "term.delphus.org", tlsMode(gatewayv1.TLSModeTerminate))},
-		[]gatewayv1alpha2.TLSRoute{tlsRoute("caddy-system", "terminate", "term.delphus.org", "tls-backend")},
+		[]gatewayv1.TLSRoute{tlsRoute("caddy-system", "terminate", "term.delphus.org", "tls-backend")},
 	)
 
 	b, err := input.Config()
@@ -153,7 +152,7 @@ func TestTLSListenerTerminateLoadsTheListenerCertificate(t *testing.T) {
 func TestTLSListenerPassthroughLeavesTheHandshakeAlone(t *testing.T) {
 	input := tlsTestInput(t,
 		[]gatewayv1.Listener{tlsListener("passthrough", 8443, "pass.delphus.org", tlsMode(gatewayv1.TLSModePassthrough))},
-		[]gatewayv1alpha2.TLSRoute{tlsRoute("caddy-system", "passthrough", "pass.delphus.org", "tls-backend")},
+		[]gatewayv1.TLSRoute{tlsRoute("caddy-system", "passthrough", "pass.delphus.org", "tls-backend")},
 	)
 
 	b, err := input.Config()
@@ -179,7 +178,7 @@ func TestMixedTLSListenersShareThePort(t *testing.T) {
 			tlsListener("pass", 8445, "pass.delphus.org", tlsMode(gatewayv1.TLSModePassthrough)),
 			tlsListener("term", 8445, "term.delphus.org", tlsMode(gatewayv1.TLSModeTerminate)),
 		},
-		[]gatewayv1alpha2.TLSRoute{
+		[]gatewayv1.TLSRoute{
 			tlsRoute("caddy-system", "pass", "pass.delphus.org", "tls-backend"),
 			tlsRoute("caddy-system", "term", "term.delphus.org", "tls-backend"),
 		},

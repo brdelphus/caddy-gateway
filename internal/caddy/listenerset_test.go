@@ -9,7 +9,6 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 )
 
 func listenerSetEntry(name string, port gatewayv1.PortNumber) gatewayv1.ListenerEntry {
@@ -119,15 +118,15 @@ func TestFilterListenerSetsRequiresOptIn(t *testing.T) {
 		t.Fatalf("without a ReferenceGrant the cross-namespace set must stay out, got %d", len(got))
 	}
 
-	grants := []gatewayv1beta1.ReferenceGrant{{
+	grants := []gatewayv1.ReferenceGrant{{
 		ObjectMeta: metav1.ObjectMeta{Name: "grant", Namespace: "caddy-system"},
-		Spec: gatewayv1beta1.ReferenceGrantSpec{
-			From: []gatewayv1beta1.ReferenceGrantFrom{{
+		Spec: gatewayv1.ReferenceGrantSpec{
+			From: []gatewayv1.ReferenceGrantFrom{{
 				Group:     gatewayv1.GroupName,
 				Kind:      "ListenerSet",
 				Namespace: "demo",
 			}},
-			To: []gatewayv1beta1.ReferenceGrantTo{{Group: gatewayv1.GroupName, Kind: "Gateway"}},
+			To: []gatewayv1.ReferenceGrantTo{{Group: gatewayv1.GroupName, Kind: "Gateway"}},
 		},
 	}}
 	if got := FilterListenerSets(sets, listenerSetTestGateway(all), grants); len(got) != 2 {

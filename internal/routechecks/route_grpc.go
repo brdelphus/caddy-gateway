@@ -14,7 +14,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 
 	gateway "github.com/butlergroup/caddy-gateway/internal"
 )
@@ -24,7 +23,7 @@ import (
 type GRPCRouteInput struct {
 	Ctx       context.Context
 	Client    client.Client
-	Grants    *gatewayv1beta1.ReferenceGrantList
+	Grants    *gatewayv1.ReferenceGrantList
 	GRPCRoute *gatewayv1.GRPCRoute
 
 	gateways map[gatewayv1.ParentReference]*gatewayv1.Gateway
@@ -69,7 +68,7 @@ func (g *GRPCRouteInput) mergeStatusConditions(parentRef gatewayv1.ParentReferen
 	})
 }
 
-func (g *GRPCRouteInput) GetGrants() []gatewayv1beta1.ReferenceGrant {
+func (g *GRPCRouteInput) GetGrants() []gatewayv1.ReferenceGrant {
 	return g.Grants.Items
 }
 

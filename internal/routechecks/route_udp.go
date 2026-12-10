@@ -14,8 +14,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
-	gatewayv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 
 	gateway "github.com/butlergroup/caddy-gateway/internal"
 )
@@ -23,8 +21,8 @@ import (
 type UDPRouteInput struct {
 	Ctx      context.Context
 	Client   client.Client
-	Grants   *gatewayv1beta1.ReferenceGrantList
-	UDPRoute *gatewayv1alpha2.UDPRoute
+	Grants   *gatewayv1.ReferenceGrantList
+	UDPRoute *gatewayv1.UDPRoute
 
 	gateways map[gatewayv1.ParentReference]*gatewayv1.Gateway
 }
@@ -70,7 +68,7 @@ func (h *UDPRouteInput) mergeStatusConditions(parentRef gatewayv1.ParentReferenc
 	})
 }
 
-func (h *UDPRouteInput) GetGrants() []gatewayv1beta1.ReferenceGrant {
+func (h *UDPRouteInput) GetGrants() []gatewayv1.ReferenceGrant {
 	return h.Grants.Items
 }
 
@@ -79,7 +77,7 @@ func (h *UDPRouteInput) GetNamespace() string {
 }
 
 func (h *UDPRouteInput) GetGVK() schema.GroupVersionKind {
-	return gatewayv1alpha2.SchemeGroupVersion.WithKind("UDPRoute")
+	return gatewayv1.SchemeGroupVersion.WithKind("UDPRoute")
 }
 
 func (h *UDPRouteInput) GetRules() []GenericRule {
@@ -129,7 +127,7 @@ func (h *UDPRouteInput) GetGateway(parent gatewayv1.ParentReference) (*gatewayv1
 
 // UDPRouteRule is used to implement the GenericRule interface for TLSRoute
 type UDPRouteRule struct {
-	Rule gatewayv1alpha2.UDPRouteRule
+	Rule gatewayv1.UDPRouteRule
 }
 
 func (t *UDPRouteRule) GetBackendRefs() []gatewayv1.BackendRef {

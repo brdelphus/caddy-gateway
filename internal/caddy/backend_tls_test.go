@@ -13,7 +13,6 @@ import (
 	"k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1alpha3 "sigs.k8s.io/gateway-api/apis/v1alpha3"
 )
 
 // Only the PEM framing matters here: the CA bytes are re-encoded as base64 DER
@@ -43,7 +42,7 @@ func backendTLSTestInput(t *testing.T, policyNamespace string) *Input {
 	}
 	input.Client = fake.NewClientBuilder().WithScheme(s).WithObjects(cm).Build()
 
-	input.BackendTLSPolicies = []gatewayv1alpha3.BackendTLSPolicy{{
+	input.BackendTLSPolicies = []gatewayv1.BackendTLSPolicy{{
 		ObjectMeta: metav1.ObjectMeta{Name: "app-a", Namespace: policyNamespace},
 		Spec: gatewayv1.BackendTLSPolicySpec{
 			TargetRefs: []gatewayv1.LocalPolicyTargetReferenceWithSectionName{{

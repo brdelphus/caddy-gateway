@@ -12,7 +12,6 @@ import (
 	"github.com/butlergroup/caddy-gateway/internal/layer4/l4proxy"
 	corev1 "k8s.io/api/core/v1"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 )
 
 func (i *Input) getTCPServer(s *layer4.Server, l gatewayv1.Listener) (*layer4.Server, error) {
@@ -53,12 +52,12 @@ func (i *Input) getTCPServer(s *layer4.Server, l gatewayv1.Listener) (*layer4.Se
 			// namespace; without this check the grant was reported as missing in
 			// the route status while the upstream was still programmed.
 			if backendNamespace != tr.Namespace && !i.grantAllows(
-				gatewayv1beta1.ReferenceGrantFrom{
+				gatewayv1.ReferenceGrantFrom{
 					Group:     gatewayv1.Group(gatewayv1.GroupName),
 					Kind:      gatewayv1.Kind("TCPRoute"),
 					Namespace: gatewayv1.Namespace(tr.Namespace),
 				},
-				gatewayv1beta1.ReferenceGrantTo{
+				gatewayv1.ReferenceGrantTo{
 					Group: gatewayv1.Group(""),
 					Kind:  gatewayv1.Kind("Service"),
 					Name:  &backendName,

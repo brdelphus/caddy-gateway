@@ -8,7 +8,6 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
 
 	gateway "github.com/butlergroup/caddy-gateway/internal"
 )
@@ -55,7 +54,7 @@ func TestPruneStaleParents(t *testing.T) {
 // needed: status is a copy of the previous reconcile, and the new parentRef is
 // merged into it. Without pruning, the old sectionName would live on.
 func TestReconcileCycleDoesNotAccumulateParents(t *testing.T) {
-	route := &gatewayv1alpha2.UDPRoute{}
+	route := &gatewayv1.UDPRoute{}
 	input := &UDPRouteInput{UDPRoute: route}
 
 	// First reconcile: attached to the "udp-echo" listener.

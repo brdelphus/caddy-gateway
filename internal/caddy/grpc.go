@@ -10,8 +10,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1alpha3 "sigs.k8s.io/gateway-api/apis/v1alpha3"
-	gatewayv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 
 	gateway "github.com/butlergroup/caddy-gateway/internal"
 	"github.com/butlergroup/caddy-gateway/internal/caddyv2/caddyhttp"
@@ -221,12 +219,12 @@ func (i *Input) getGRPCBackendHandlers(gr *gatewayv1.GRPCRoute, rule gatewayv1.G
 		if backendNamespace != gr.Namespace {
 			backendName := bor.Name
 			if !i.grantAllows(
-				gatewayv1beta1.ReferenceGrantFrom{
+				gatewayv1.ReferenceGrantFrom{
 					Group:     gatewayv1.Group(gatewayv1.GroupName),
 					Kind:      gatewayv1.Kind("GRPCRoute"),
 					Namespace: gatewayv1.Namespace(gr.Namespace),
 				},
-				gatewayv1beta1.ReferenceGrantTo{
+				gatewayv1.ReferenceGrantTo{
 					Group: gatewayv1.Group(""),
 					Kind:  gatewayv1.Kind("Service"),
 					Name:  &backendName,
@@ -286,10 +284,10 @@ func (i *Input) findService(namespace, name string) (corev1.Service, bool) {
 
 // backendTLSPolicyFor reports whether any BackendTLSPolicy targets one of the
 // Services already collected for a route.
-func (i *Input) backendTLSPolicyFor(namespace string, upstreams reverseproxy.UpstreamPool) (gatewayv1alpha3.BackendTLSPolicy, bool) {
+func (i *Input) backendTLSPolicyFor(namespace string, upstreams reverseproxy.UpstreamPool) (gatewayv1.BackendTLSPolicy, bool) {
 	if len(i.BackendTLSPolicies) == 0 {
 		// Keep the signature simple: callers only care about a policy existing.
-		return gatewayv1alpha3.BackendTLSPolicy{}, false
+		return gatewayv1.BackendTLSPolicy{}, false
 	}
 	dials := make(map[string]struct{}, len(upstreams))
 	for _, u := range upstreams {
@@ -314,5 +312,5 @@ func (i *Input) backendTLSPolicyFor(namespace string, upstreams reverseproxy.Ups
 			}
 		}
 	}
-	return gatewayv1alpha3.BackendTLSPolicy{}, false
+	return gatewayv1.BackendTLSPolicy{}, false
 }

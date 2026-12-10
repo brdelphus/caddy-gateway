@@ -14,8 +14,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
-	gatewayv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 
 	gateway "github.com/butlergroup/caddy-gateway/internal"
 )
@@ -23,8 +21,8 @@ import (
 type TCPRouteInput struct {
 	Ctx      context.Context
 	Client   client.Client
-	Grants   *gatewayv1beta1.ReferenceGrantList
-	TCPRoute *gatewayv1alpha2.TCPRoute
+	Grants   *gatewayv1.ReferenceGrantList
+	TCPRoute *gatewayv1.TCPRoute
 
 	gateways map[gatewayv1.ParentReference]*gatewayv1.Gateway
 }
@@ -70,7 +68,7 @@ func (h *TCPRouteInput) mergeStatusConditions(parentRef gatewayv1.ParentReferenc
 	})
 }
 
-func (h *TCPRouteInput) GetGrants() []gatewayv1beta1.ReferenceGrant {
+func (h *TCPRouteInput) GetGrants() []gatewayv1.ReferenceGrant {
 	return h.Grants.Items
 }
 
@@ -79,7 +77,7 @@ func (h *TCPRouteInput) GetNamespace() string {
 }
 
 func (h *TCPRouteInput) GetGVK() schema.GroupVersionKind {
-	return gatewayv1alpha2.SchemeGroupVersion.WithKind("TCPRoute")
+	return gatewayv1.SchemeGroupVersion.WithKind("TCPRoute")
 }
 
 func (h *TCPRouteInput) GetRules() []GenericRule {
@@ -129,7 +127,7 @@ func (h *TCPRouteInput) GetGateway(parent gatewayv1.ParentReference) (*gatewayv1
 
 // TCPRouteRule is used to implement the GenericRule interface for TLSRoute
 type TCPRouteRule struct {
-	Rule gatewayv1alpha2.TCPRouteRule
+	Rule gatewayv1.TCPRouteRule
 }
 
 func (t *TCPRouteRule) GetBackendRefs() []gatewayv1.BackendRef {

@@ -11,7 +11,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 
 	gateway "github.com/butlergroup/caddy-gateway/internal"
 	"github.com/butlergroup/caddy-gateway/internal/caddyv2/caddytls"
@@ -54,7 +53,7 @@ func (i *Input) getCertKeyPEMPair(ctx context.Context, ref gatewayv1.SecretObjec
 
 // getCAPool .
 // TODO: document
-func (i *Input) getCAPool(ctx context.Context, namespace string, ref gatewayv1beta1.LocalObjectReference) ([]byte, error) {
+func (i *Input) getCAPool(ctx context.Context, namespace string, ref gatewayv1.LocalObjectReference) ([]byte, error) {
 	// The reference is local to the BackendTLSPolicy, so the object lives in the
 	// policy's namespace. Used to look in the Gateway's namespace, where nothing
 	// a route owner creates ever shows up.

@@ -26,8 +26,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
-	gatewayv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 )
 
 // +kubebuilder:rbac:groups=gateway.networking.k8s.io,resources=tcproutes,verbs=get;list;watch
@@ -46,8 +44,8 @@ var _ reconcile.Reconciler = (*TCPRouteReconciler)(nil)
 func (r *TCPRouteReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	ctx := context.Background()
 
-	if err := mgr.GetFieldIndexer().IndexField(ctx, &gatewayv1alpha2.TCPRoute{}, backendServiceIndex, func(o client.Object) []string {
-		route, ok := o.(*gatewayv1alpha2.TCPRoute)
+	if err := mgr.GetFieldIndexer().IndexField(ctx, &gatewayv1.TCPRoute{}, backendServiceIndex, func(o client.Object) []string {
+		route, ok := o.(*gatewayv1.TCPRoute)
 		if !ok {
 			return nil
 		}
@@ -74,8 +72,8 @@ func (r *TCPRouteReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return err
 	}
 
-	if err := mgr.GetFieldIndexer().IndexField(ctx, &gatewayv1alpha2.TCPRoute{}, gatewayIndex, func(o client.Object) []string {
-		route, ok := o.(*gatewayv1alpha2.TCPRoute)
+	if err := mgr.GetFieldIndexer().IndexField(ctx, &gatewayv1.TCPRoute{}, gatewayIndex, func(o client.Object) []string {
+		route, ok := o.(*gatewayv1.TCPRoute)
 		if !ok {
 			return nil
 		}
@@ -95,9 +93,9 @@ func (r *TCPRouteReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}
 
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&gatewayv1alpha2.TCPRoute{}).
+		For(&gatewayv1.TCPRoute{}).
 		Watches(&corev1.Service{}, r.enqueueRequestForBackendService()).
-		Watches(&gatewayv1beta1.ReferenceGrant{}, r.enqueueRequestForReferenceGrant()).
+		Watches(&gatewayv1.ReferenceGrant{}, r.enqueueRequestForReferenceGrant()).
 		Watches(&gatewayv1.ListenerSet{}, r.enqueueRequestForListenerSet()).
 		Watches(
 			&gatewayv1.Gateway{},
@@ -110,7 +108,7 @@ func (r *TCPRouteReconciler) SetupWithManager(mgr ctrl.Manager) error {
 func (r *TCPRouteReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	log := log.FromContext(ctx)
 
-	original := &gatewayv1alpha2.TCPRoute{}
+	original := &gatewayv1.TCPRoute{}
 	if err := r.Client.Get(ctx, req.NamespacedName, original); err != nil {
 		if apierrors.IsNotFound(err) {
 			return ctrl.Result{}, nil
@@ -131,7 +129,7 @@ func (r *TCPRouteReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	// keep its last conditions forever.
 	route.Status.Parents = routechecks.PruneStaleParents(route.Status.Parents, route.Spec.ParentRefs)
 
-	grants := &gatewayv1beta1.ReferenceGrantList{}
+	grants := &gatewayv1.ReferenceGrantList{}
 	if err := r.Client.List(ctx, grants); err != nil {
 		return r.handleReconcileErrorWithStatus(ctx, fmt.Errorf("failed to retrieve reference grants: %w", err), original, route)
 	}
@@ -264,7 +262,7 @@ func (r *TCPRouteReconciler) enqueueAll() handler.MapFunc {
 func (r *TCPRouteReconciler) enqueue(ctx context.Context, opts ...client.ListOption) []reconcile.Request {
 	log := log.FromContext(ctx)
 
-	list := &gatewayv1alpha2.TCPRouteList{}
+	list := &gatewayv1.TCPRouteList{}
 	if err := r.Client.List(ctx, list, opts...); err != nil {
 		log.Error(err, "Failed to get TCPRoute")
 		return []reconcile.Request{}
@@ -292,7 +290,7 @@ func (r *TCPRouteReconciler) hasMatchingController(ctx context.Context) func(obj
 
 // updateStatus .
 // TODO
-func (r *TCPRouteReconciler) updateStatus(ctx context.Context, original, new *gatewayv1alpha2.TCPRoute) error {
+func (r *TCPRouteReconciler) updateStatus(ctx context.Context, original, new *gatewayv1.TCPRoute) error {
 	oldStatus := original.Status.DeepCopy()
 	newStatus := new.Status.DeepCopy()
 
@@ -305,7 +303,7 @@ func (r *TCPRouteReconciler) updateStatus(ctx context.Context, original, new *ga
 
 // handleReconcileErrorWithStatus .
 // TODO
-func (r *TCPRouteReconciler) handleReconcileErrorWithStatus(ctx context.Context, reconcileErr error, original, modified *gatewayv1alpha2.TCPRoute) (ctrl.Result, error) {
+func (r *TCPRouteReconciler) handleReconcileErrorWithStatus(ctx context.Context, reconcileErr error, original, modified *gatewayv1.TCPRoute) (ctrl.Result, error) {
 	if err := r.updateStatus(ctx, original, modified); err != nil {
 		return ctrl.Result{}, fmt.Errorf("failed to update TCPRoute status while handling the reconcile error %w: %w", reconcileErr, err)
 	}

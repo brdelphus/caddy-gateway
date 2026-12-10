@@ -5,7 +5,6 @@ package caddy
 
 import (
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 )
 
 // FilterListenerSets keeps the sets that really attach to this Gateway: the
@@ -14,7 +13,7 @@ import (
 func FilterListenerSets(
 	sets []gatewayv1.ListenerSet,
 	gw *gatewayv1.Gateway,
-	grants []gatewayv1beta1.ReferenceGrant,
+	grants []gatewayv1.ReferenceGrant,
 ) []gatewayv1.ListenerSet {
 	allowed := gw.Spec.AllowedListeners
 	if allowed == nil || allowed.Namespaces == nil || allowed.Namespaces.From == nil {
@@ -56,7 +55,7 @@ func FilterListenerSets(
 
 // ListenerSetGranted reports whether a ReferenceGrant in the Gateway namespace
 // lets a ListenerSet in `from` attach to it.
-func ListenerSetGranted(grants []gatewayv1beta1.ReferenceGrant, from, to string) bool {
+func ListenerSetGranted(grants []gatewayv1.ReferenceGrant, from, to string) bool {
 	for _, grant := range grants {
 		if grant.Namespace != to {
 			continue

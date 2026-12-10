@@ -17,9 +17,6 @@ import (
 	"k8s.io/apiextensions-apiserver/pkg/client/clientset/clientset"
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
-	gatewayv1alpha3 "sigs.k8s.io/gateway-api/apis/v1alpha3"
-	gatewayv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -48,10 +45,11 @@ func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 
 	utilruntime.Must(apiv1alpha1.AddToScheme(scheme))
+	// The whole route family lives in gateway.networking.k8s.io/v1 since
+	// Gateway API v1.2-1.7: TCPRoute, TLSRoute, UDPRoute and BackendTLSPolicy
+	// were promoted out of the alpha channels, so one install covers them.
 	utilruntime.Must(gatewayv1.Install(scheme))
-	utilruntime.Must(gatewayv1alpha2.Install(scheme))
-	utilruntime.Must(gatewayv1alpha3.Install(scheme))
-	utilruntime.Must(gatewayv1beta1.Install(scheme))
+	utilruntime.Must(gatewayv1.Install(scheme))
 	//+kubebuilder:scaffold:scheme
 }
 
@@ -256,17 +254,17 @@ func main() {
 }
 
 var (
-	backendTLSPolicyGVK = gatewayv1alpha3.SchemeGroupVersion.WithKind("BackendTLSPolicy")
-	tcpRouteGVK         = gatewayv1alpha2.SchemeGroupVersion.WithKind("TCPRoute")
-	tlsRouteGVK         = gatewayv1alpha2.SchemeGroupVersion.WithKind("TLSRoute")
-	udpRouteGVK         = gatewayv1alpha2.SchemeGroupVersion.WithKind("UDPRoute")
+	backendTLSPolicyGVK = gatewayv1.SchemeGroupVersion.WithKind("BackendTLSPolicy")
+	tcpRouteGVK         = gatewayv1.SchemeGroupVersion.WithKind("TCPRoute")
+	tlsRouteGVK         = gatewayv1.SchemeGroupVersion.WithKind("TLSRoute")
+	udpRouteGVK         = gatewayv1.SchemeGroupVersion.WithKind("UDPRoute")
 
 	requiredGVKs = []schema.GroupVersionKind{
 		gatewayv1.SchemeGroupVersion.WithKind("GatewayClass"),
 		gatewayv1.SchemeGroupVersion.WithKind("Gateway"),
 		gatewayv1.SchemeGroupVersion.WithKind("HTTPRoute"),
 		gatewayv1.SchemeGroupVersion.WithKind("GRPCRoute"),
-		gatewayv1beta1.SchemeGroupVersion.WithKind("ReferenceGrant"),
+		gatewayv1.SchemeGroupVersion.WithKind("ReferenceGrant"),
 	}
 
 	optionalGVKs = []schema.GroupVersionKind{

@@ -478,7 +478,7 @@ gateway:
   #       value: 203.0.113.10
   addresses: []
 
-  # Who may attach a ListenerSet to this Gateway (experimental CRD):
+  # Who may attach a ListenerSet to this Gateway:
   #   All  — any namespace
   #   Same — only the Gateway namespace (the default the API applies when the
   #          field is absent)
@@ -583,7 +583,8 @@ gateway:
 # ---------------------------------------------------------------------------
 
 # ListenerSets attached to the Gateway: a team manages its own listeners without
-# editing the Gateway. Needs the experimental CRDs.
+# editing the Gateway. ListenerSet is served from gateway.networking.k8s.io/v1 in
+# the standard channel.
 # Example:
 #   listenerSets:
 #     - name: edge

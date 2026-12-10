@@ -26,8 +26,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
-	gatewayv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 )
 
 // +kubebuilder:rbac:groups=gateway.networking.k8s.io,resources=udproutes,verbs=get;list;watch
@@ -46,8 +44,8 @@ var _ reconcile.Reconciler = (*UDPRouteReconciler)(nil)
 func (r *UDPRouteReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	ctx := context.Background()
 
-	if err := mgr.GetFieldIndexer().IndexField(ctx, &gatewayv1alpha2.UDPRoute{}, backendServiceIndex, func(o client.Object) []string {
-		route, ok := o.(*gatewayv1alpha2.UDPRoute)
+	if err := mgr.GetFieldIndexer().IndexField(ctx, &gatewayv1.UDPRoute{}, backendServiceIndex, func(o client.Object) []string {
+		route, ok := o.(*gatewayv1.UDPRoute)
 		if !ok {
 			return nil
 		}
@@ -74,8 +72,8 @@ func (r *UDPRouteReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		return err
 	}
 
-	if err := mgr.GetFieldIndexer().IndexField(ctx, &gatewayv1alpha2.UDPRoute{}, gatewayIndex, func(o client.Object) []string {
-		route, ok := o.(*gatewayv1alpha2.UDPRoute)
+	if err := mgr.GetFieldIndexer().IndexField(ctx, &gatewayv1.UDPRoute{}, gatewayIndex, func(o client.Object) []string {
+		route, ok := o.(*gatewayv1.UDPRoute)
 		if !ok {
 			return nil
 		}
@@ -95,9 +93,9 @@ func (r *UDPRouteReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	}
 
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&gatewayv1alpha2.UDPRoute{}).
+		For(&gatewayv1.UDPRoute{}).
 		Watches(&corev1.Service{}, r.enqueueRequestForBackendService()).
-		Watches(&gatewayv1beta1.ReferenceGrant{}, r.enqueueRequestForReferenceGrant()).
+		Watches(&gatewayv1.ReferenceGrant{}, r.enqueueRequestForReferenceGrant()).
 		Watches(&gatewayv1.ListenerSet{}, r.enqueueRequestForListenerSet()).
 		Watches(
 			&gatewayv1.Gateway{},
@@ -110,7 +108,7 @@ func (r *UDPRouteReconciler) SetupWithManager(mgr ctrl.Manager) error {
 func (r *UDPRouteReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	log := log.FromContext(ctx)
 
-	original := &gatewayv1alpha2.UDPRoute{}
+	original := &gatewayv1.UDPRoute{}
 	if err := r.Client.Get(ctx, req.NamespacedName, original); err != nil {
 		if apierrors.IsNotFound(err) {
 			return ctrl.Result{}, nil
@@ -131,7 +129,7 @@ func (r *UDPRouteReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	// keep its last conditions forever.
 	route.Status.Parents = routechecks.PruneStaleParents(route.Status.Parents, route.Spec.ParentRefs)
 
-	grants := &gatewayv1beta1.ReferenceGrantList{}
+	grants := &gatewayv1.ReferenceGrantList{}
 	if err := r.Client.List(ctx, grants); err != nil {
 		return r.handleReconcileErrorWithStatus(ctx, fmt.Errorf("failed to retrieve reference grants: %w", err), original, route)
 	}
@@ -264,7 +262,7 @@ func (r *UDPRouteReconciler) enqueueAll() handler.MapFunc {
 func (r *UDPRouteReconciler) enqueue(ctx context.Context, opts ...client.ListOption) []reconcile.Request {
 	log := log.FromContext(ctx)
 
-	list := &gatewayv1alpha2.UDPRouteList{}
+	list := &gatewayv1.UDPRouteList{}
 	if err := r.Client.List(ctx, list, opts...); err != nil {
 		log.Error(err, "Failed to get UDPRoute")
 		return []reconcile.Request{}
@@ -292,7 +290,7 @@ func (r *UDPRouteReconciler) hasMatchingController(ctx context.Context) func(obj
 
 // updateStatus .
 // TODO
-func (r *UDPRouteReconciler) updateStatus(ctx context.Context, original, new *gatewayv1alpha2.UDPRoute) error {
+func (r *UDPRouteReconciler) updateStatus(ctx context.Context, original, new *gatewayv1.UDPRoute) error {
 	oldStatus := original.Status.DeepCopy()
 	newStatus := new.Status.DeepCopy()
 
@@ -305,7 +303,7 @@ func (r *UDPRouteReconciler) updateStatus(ctx context.Context, original, new *ga
 
 // handleReconcileErrorWithStatus .
 // TODO
-func (r *UDPRouteReconciler) handleReconcileErrorWithStatus(ctx context.Context, reconcileErr error, original, modified *gatewayv1alpha2.UDPRoute) (ctrl.Result, error) {
+func (r *UDPRouteReconciler) handleReconcileErrorWithStatus(ctx context.Context, reconcileErr error, original, modified *gatewayv1.UDPRoute) (ctrl.Result, error) {
 	if err := r.updateStatus(ctx, original, modified); err != nil {
 		return ctrl.Result{}, fmt.Errorf("failed to update UDPRoute status while handling the reconcile error %w: %w", reconcileErr, err)
 	}

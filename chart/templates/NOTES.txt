@@ -19,11 +19,11 @@ What was created:
 
 Still required outside the chart:
 
-  1. Gateway API CRDs. Use a bundle whose ReferenceGrant still serves v1beta1
-     (v1.4.x is the safest baseline). ListenerSets come from the experimental
-     channel:
+  1. Gateway API CRDs, standard channel (v1.7 or newer). Every kind the
+     controller programs, ListenerSet included, is served from
+     gateway.networking.k8s.io/v1 — the experimental channel is not needed:
 
-       kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.4.1/experimental-install.yaml
+       kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml
 
   2. cert-manager plus the CSI driver: the controller keeps its client
      certificate at /var/run/secrets/tls and the kube-rbac-proxy sidecar gets a

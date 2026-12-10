@@ -54,15 +54,14 @@ much damage they do if forgotten.
       `caddy-selfsigned-ca` Certificate → `caddy` Issuer chain that the data plane's
       CSI volume needs lives in `example/` as raw YAML. Either express it as chart
       values or state cert-manager plus that chain as a documented prerequisite.
-- [ ] **The controller only works against alpha CRD versions.** TCPRoute,
-      UDPRoute, TLSRoute and BackendTLSPolicy are read through
-      `v1alpha2`/`v1alpha3`. A bundle from the standard channel — including the
-      `gateway-api-crd` chart k3s ships in `kube-system` — lists those versions with
-      `served: false`, the controller fails to start its watches (`no matches for
-      kind "TCPRoute" in version "…/v1alpha2"`) and the Gateway stays unreconciled at
-      `Waiting for controller`. The experimental bundle (`experimental-install.yaml`,
-      applied with `--server-side`) is the workaround; the fix is consuming
-      `gatewayv1`, where those kinds graduated.
+- [x] **The controller reads the whole route family from `gatewayv1`.** TCPRoute,
+      UDPRoute, TLSRoute, BackendTLSPolicy, ReferenceGrant and the rest are consumed
+      as `gateway.networking.k8s.io/v1`; no `v1alpha2`/`v1alpha3`/`v1beta1` import
+      is left anywhere in the tree (they are served in the standard channel of
+      Gateway API v1.7, so the experimental bundle is no longer a prerequisite).
+      The `experimental-install.yaml` workaround goes away with it — keeping both
+      channels installed is what made the controller log
+      `Multiple Gateway API channels are installed on the cluster`.
 - [ ] **Default images do not exist publicly.** Installing with the chart
       defaults leaves both data plane and controller in ImagePullBackOff. The
       install section should say so and show the registry/repository/tag override.

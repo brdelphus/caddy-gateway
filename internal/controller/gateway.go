@@ -37,9 +37,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 	gatewayv1 "sigs.k8s.io/gateway-api/apis/v1"
-	gatewayv1alpha2 "sigs.k8s.io/gateway-api/apis/v1alpha2"
-	gatewayv1alpha3 "sigs.k8s.io/gateway-api/apis/v1alpha3"
-	gatewayv1beta1 "sigs.k8s.io/gateway-api/apis/v1beta1"
 
 	gateway "github.com/butlergroup/caddy-gateway/internal"
 	"github.com/butlergroup/caddy-gateway/internal/caddy"
@@ -122,21 +119,21 @@ func (r *GatewayReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			builder.WithPredicates(onlyStatusChanged()),
 		).
 		Watches(
-			&gatewayv1alpha2.TCPRoute{},
+			&gatewayv1.TCPRoute{},
 			r.enqueueRequestForOwningTCPRoute(),
 			builder.WithPredicates(onlyStatusChanged()),
 		).
 		Watches(
-			&gatewayv1alpha2.TLSRoute{},
+			&gatewayv1.TLSRoute{},
 			r.enqueueRequestForOwningTLSRoute(),
 			builder.WithPredicates(onlyStatusChanged()),
 		).
 		Watches(
-			&gatewayv1alpha2.UDPRoute{},
+			&gatewayv1.UDPRoute{},
 			r.enqueueRequestForOwningUDPRoute(),
 			builder.WithPredicates(onlyStatusChanged()),
 		).
-		Watches(&gatewayv1alpha3.BackendTLSPolicy{}, r.enqueueRequestForTLSPolicy()).
+		Watches(&gatewayv1.BackendTLSPolicy{}, r.enqueueRequestForTLSPolicy()).
 		Watches(
 			// A ListenerSet edit — a new listener, a different hostname or
 			// allowedRoutes — used to reach the data plane only when something
@@ -187,7 +184,7 @@ func (r *GatewayReconciler) SetupWithManager(mgr ctrl.Manager) error {
 func (r *GatewayReconciler) listenerSetsFor(
 	ctx context.Context,
 	gw *gatewayv1.Gateway,
-	grants []gatewayv1beta1.ReferenceGrant,
+	grants []gatewayv1.ReferenceGrant,
 ) []gatewayv1.ListenerSet {
 	if gw.Spec.AllowedListeners == nil {
 		return nil
@@ -313,31 +310,31 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		return r.handleReconcileErrorWithStatus(ctx, err, original, gw)
 	}
 
-	tcpRouteList := &gatewayv1alpha2.TCPRouteList{}
+	tcpRouteList := &gatewayv1.TCPRouteList{}
 	if err := r.Client.List(ctx, tcpRouteList); err != nil {
 		log.Error(err, "Unable to list TCPRoutes")
 		return r.handleReconcileErrorWithStatus(ctx, err, original, gw)
 	}
 
-	tlsRouteList := &gatewayv1alpha2.TLSRouteList{}
+	tlsRouteList := &gatewayv1.TLSRouteList{}
 	if err := r.Client.List(ctx, tlsRouteList); err != nil {
 		log.Error(err, "Unable to list TLSRoutes")
 		return r.handleReconcileErrorWithStatus(ctx, err, original, gw)
 	}
 
-	udpRouteList := &gatewayv1alpha2.UDPRouteList{}
+	udpRouteList := &gatewayv1.UDPRouteList{}
 	if err := r.Client.List(ctx, udpRouteList); err != nil {
 		log.Error(err, "Unable to list UDPRoutes")
 		return r.handleReconcileErrorWithStatus(ctx, err, original, gw)
 	}
 
-	grantList := &gatewayv1beta1.ReferenceGrantList{}
+	grantList := &gatewayv1.ReferenceGrantList{}
 	if err := r.Client.List(ctx, grantList); err != nil {
 		log.Error(err, "Unable to list ReferenceGrants")
 		return r.handleReconcileErrorWithStatus(ctx, err, original, gw)
 	}
 
-	backendTLSPolicyList := &gatewayv1alpha3.BackendTLSPolicyList{}
+	backendTLSPolicyList := &gatewayv1.BackendTLSPolicyList{}
 	if err := r.Client.List(ctx, backendTLSPolicyList); err != nil {
 		log.Error(err, "Unable to list BackendTLSPolicies")
 		return r.handleReconcileErrorWithStatus(ctx, err, original, gw)
@@ -714,7 +711,7 @@ func (r *GatewayReconciler) enqueueRequestForOwningGRPCRoute() handler.EventHand
 // belonging to the given Gateway
 func (r *GatewayReconciler) enqueueRequestForOwningTCPRoute() handler.EventHandler {
 	return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request {
-		route, ok := o.(*gatewayv1alpha2.TCPRoute)
+		route, ok := o.(*gatewayv1.TCPRoute)
 		if !ok {
 			return nil
 		}
@@ -726,7 +723,7 @@ func (r *GatewayReconciler) enqueueRequestForOwningTCPRoute() handler.EventHandl
 // belonging to the given Gateway
 func (r *GatewayReconciler) enqueueRequestForOwningTLSRoute() handler.EventHandler {
 	return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request {
-		route, ok := o.(*gatewayv1alpha2.TLSRoute)
+		route, ok := o.(*gatewayv1.TLSRoute)
 		if !ok {
 			return nil
 		}
@@ -738,7 +735,7 @@ func (r *GatewayReconciler) enqueueRequestForOwningTLSRoute() handler.EventHandl
 // belonging to the given Gateway
 func (r *GatewayReconciler) enqueueRequestForOwningUDPRoute() handler.EventHandler {
 	return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request {
-		route, ok := o.(*gatewayv1alpha2.UDPRoute)
+		route, ok := o.(*gatewayv1.UDPRoute)
 		if !ok {
 			return nil
 		}
@@ -797,7 +794,7 @@ func getReconcileRequestsForRoute(ctx context.Context, c client.Client, object m
 func (r *GatewayReconciler) enqueueRequestForTLSPolicy() handler.EventHandler {
 	return handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, o client.Object) []reconcile.Request {
 		// Ignore objects that aren't a BackendTLSPolicy.
-		if _, ok := o.(*gatewayv1alpha3.BackendTLSPolicy); !ok {
+		if _, ok := o.(*gatewayv1.BackendTLSPolicy); !ok {
 			return nil
 		}
 
@@ -922,8 +919,8 @@ func (r *GatewayReconciler) filterGRPCRoutesByGateway(ctx context.Context, gw *g
 
 // filterTCPRoutesByGateway .
 // TODO
-func (r *GatewayReconciler) filterTCPRoutesByGateway(ctx context.Context, gw *gatewayv1.Gateway, routes []gatewayv1alpha2.TCPRoute) []gatewayv1alpha2.TCPRoute {
-	var filtered []gatewayv1alpha2.TCPRoute
+func (r *GatewayReconciler) filterTCPRoutesByGateway(ctx context.Context, gw *gatewayv1.Gateway, routes []gatewayv1.TCPRoute) []gatewayv1.TCPRoute {
+	var filtered []gatewayv1.TCPRoute
 	for _, route := range routes {
 		if !isAttachable(ctx, gw, &route, route.Status.Parents) {
 			continue
@@ -938,8 +935,8 @@ func (r *GatewayReconciler) filterTCPRoutesByGateway(ctx context.Context, gw *ga
 
 // filterTLSRoutesByGateway .
 // TODO
-func (r *GatewayReconciler) filterTLSRoutesByGateway(ctx context.Context, gw *gatewayv1.Gateway, routes []gatewayv1alpha2.TLSRoute) []gatewayv1alpha2.TLSRoute {
-	var filtered []gatewayv1alpha2.TLSRoute
+func (r *GatewayReconciler) filterTLSRoutesByGateway(ctx context.Context, gw *gatewayv1.Gateway, routes []gatewayv1.TLSRoute) []gatewayv1.TLSRoute {
+	var filtered []gatewayv1.TLSRoute
 	for _, route := range routes {
 		if !isAttachable(ctx, gw, &route, route.Status.Parents) {
 			continue
@@ -957,8 +954,8 @@ func (r *GatewayReconciler) filterTLSRoutesByGateway(ctx context.Context, gw *ga
 
 // filterUDPRoutesByGateway .
 // TODO
-func (r *GatewayReconciler) filterUDPRoutesByGateway(ctx context.Context, gw *gatewayv1.Gateway, routes []gatewayv1alpha2.UDPRoute) []gatewayv1alpha2.UDPRoute {
-	var filtered []gatewayv1alpha2.UDPRoute
+func (r *GatewayReconciler) filterUDPRoutesByGateway(ctx context.Context, gw *gatewayv1.Gateway, routes []gatewayv1.UDPRoute) []gatewayv1.UDPRoute {
+	var filtered []gatewayv1.UDPRoute
 	for _, route := range routes {
 		if !isAttachable(ctx, gw, &route, route.Status.Parents) {
 			continue

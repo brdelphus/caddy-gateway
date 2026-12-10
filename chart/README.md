@@ -20,13 +20,15 @@ programs:
 
 ## Prerequisites
 
-1. **Gateway API CRDs.** The controller reads whichever version of each CRD the
-   API server serves, so any bundle from v1.4 onwards works. The experimental
-   bundle is required for `ListenerSet`, `BackendTLSPolicy`, `TLSRoute`,
-   `TCPRoute` and `UDPRoute`:
+1. **Gateway API CRDs, standard channel.** Every kind the controller programs —
+   `HTTPRoute`, `GRPCRoute`, `TCPRoute`, `TLSRoute`, `UDPRoute`,
+   `BackendTLSPolicy`, `ListenerSet` and `ReferenceGrant` — is served from
+   `gateway.networking.k8s.io/v1` in Gateway API v1.7. The standard bundle is
+   enough; the experimental channel is not required and installing both makes the
+   controller log `Multiple Gateway API channels are installed on the cluster`:
 
    ```sh
-   kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/experimental-install.yaml
+   kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml
    ```
 
 2. **cert-manager + csi-driver.** The controller reads its client certificate
