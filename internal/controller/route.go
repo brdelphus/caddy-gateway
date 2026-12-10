@@ -40,22 +40,6 @@ func isAttachable(_ context.Context, gw *gatewayv1.Gateway, route metav1.Object,
 	return false
 }
 
-func parentRefMatched(gw *gatewayv1.Gateway, listener *gatewayv1.Listener, routeNamespace string, refs []gatewayv1.ParentReference) bool {
-	for _, ref := range refs {
-		if string(ref.Name) == gw.GetName() && gw.GetNamespace() == gateway.NamespaceDerefOr(ref.Namespace, routeNamespace) {
-			if ref.SectionName == nil && ref.Port == nil {
-				return true
-			}
-			sectionNameCheck := ref.SectionName == nil || *ref.SectionName == listener.Name
-			portCheck := ref.Port == nil || *ref.Port == listener.Port
-			if sectionNameCheck && portCheck {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // isAllowed returns true if the provided Route is allowed to attach to given gateway
 func isAllowed(ctx context.Context, c client.Client, gw *gatewayv1.Gateway, route metav1.Object) bool {
 	for _, listener := range gw.Spec.Listeners {
@@ -141,29 +125,4 @@ func getGatewayKindForObject(obj metav1.Object) gatewayv1.Kind {
 	default:
 		return "Unknown"
 	}
-}
-
-func computeHosts[T ~string](gw *gatewayv1.Gateway, hostnames []T) []string {
-	hosts := make([]string, 0, len(hostnames))
-	for _, listener := range gw.Spec.Listeners {
-		hosts = append(hosts, computeHostsForListener(&listener, hostnames)...)
-	}
-	return hosts
-}
-
-func computeHostsForListener[T ~string](listener *gatewayv1.Listener, hostnames []T) []string {
-	return gateway.ComputeHosts(toStringSlice(hostnames), (*string)(listener.Hostname))
-}
-
-func toStringSlice[T ~string](s []T) []string {
-	res := make([]string, len(s))
-	for i, h := range s {
-		res[i] = string(h)
-	}
-	// TODO: while this is fully type-safe, is there a more efficient way to do
-	// this by utilizing the unsafe package?
-	//
-	// However, that would only work if the type is backed by a string and not
-	// if the type just implements fmt.Stringer.
-	return res
 }

@@ -385,14 +385,16 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 				case gatewayv1.HTTPRouteFilterCORS:
 					v := f.CORS
 					if v == nil {
-						break
+						// Nothing to program for this filter; move on to the next
+						// one instead of leaving a bare break in a switch.
+						continue
 					}
 
 					// TODO: implement
 				case gatewayv1.HTTPRouteFilterExtensionRef:
 					v := f.ExtensionRef
 					if v == nil {
-						break
+						continue
 					}
 					// Not necessary, this is implementation-specific and unused by us (yet)
 				}

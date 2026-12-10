@@ -546,19 +546,6 @@ func (r *GatewayReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	return ctrl.Result{}, nil
 }
 
-func (r *GatewayReconciler) getService(ctx context.Context, gw *gatewayv1.Gateway) (*corev1.Service, error) {
-	svcList := &corev1.ServiceList{}
-	if err := r.Client.List(ctx, svcList, client.InNamespace(gw.Namespace), client.MatchingLabels{
-		owningGatewayLabel: gw.Name,
-	}); err != nil {
-		return nil, err
-	}
-	if len(svcList.Items) == 0 {
-		return nil, fmt.Errorf("no service found")
-	}
-	return &svcList.Items[0], nil
-}
-
 func (r *GatewayReconciler) getEndpointSlice(ctx context.Context, gw *gatewayv1.Gateway) (*discoveryv1.EndpointSlice, error) {
 	epsList := &discoveryv1.EndpointSliceList{}
 	if err := r.Client.List(ctx, epsList, client.InNamespace(gw.Namespace), client.MatchingLabels{
