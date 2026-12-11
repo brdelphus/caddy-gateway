@@ -133,8 +133,10 @@ spec:
       {{- with .Values.smokeTest.listenerName }}
       sectionName: {{ . }}
       {{- end }}
+  {{- with .Values.smokeTest.hostname }}
   hostnames:
-    - {{ .Values.smokeTest.hostname | quote }}
+    - {{ . | quote }}
+  {{- end }}
   rules:
     - backendRefs:
         - name: {{ $name }}

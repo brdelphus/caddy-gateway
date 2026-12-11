@@ -176,12 +176,23 @@ re-evaluates the attachment whenever the set changes.
 a ClusterIP Service and an HTTPRoute on the Gateway, so a fresh cluster or a newly
 attached load balancer can be proven before real traffic lands.
 
+`smokeTest.hostname` is **optional and empty by default**: with no
+`spec.hostnames` the route matches any host on the listener, so a probe needs no
+domain at all. Set it only when the listener restricts hostnames, or when several
+routes share one listener and each must claim its own name — a Gateway holds as
+many routes as it needs, one per hostname.
+
 ```sh
 helm upgrade --install caddy-gateway ./chart -n caddy-system --create-namespace \
-  --set smokeTest.enabled=true \
-  --set smokeTest.hostname=edge.lab.example.com
+  --set smokeTest.enabled=true
 helm test caddy-gateway -n caddy-system --logs
 ```
+
+One consequence worth knowing: while the smoke test is enabled with an empty
+hostname, its catch-all route answers **every** host, so a request that would
+otherwise return `421` returns `200` instead. That is fine for proving the path
+works, but it hides a missing route — leave a hostname set (or the smoke test
+off) when the goal is to confirm that unmatched hosts are rejected.
 
 The hook pod curls the **data plane** Service in-cluster with the `Host` header,
 so it covers Gateway → HTTPRoute → backend and never depends on DNS or the load
@@ -257,7 +268,7 @@ The table below is the quick reference.
 | `gateway.tls.frontend.{default,perPort}`                                              | empty                                                                             | `AllowValidOnly` / `AllowInsecureFallback` for client-certificate validation.                                                    |
 | `listenerSets[]`                                                                      | empty                                                                             | `name`, `parentRef`, set-wide `hostname`, and `listeners[]` with `name`, `port`, `protocol`, `hostname`, `allowedRoutes`, `tls`. |
 | `referenceGrants[]`                                                                   | empty                                                                             | Optional ReferenceGrant objects.                                                                                                 |
-| `smokeTest.enabled` / `.hostname` / `.listenerName`                                   | `false` / `smoke.example.com` / `http`                                            | Throwaway Caddy backend + Service + HTTPRoute on the Gateway, to prove the exposure path. See [Smoke test](#smoke-test).        |
+| `smokeTest.enabled` / `.hostname` / `.listenerName`                                   | `false` / `""` (any host) / `http`                                                | Throwaway Caddy backend + Service + HTTPRoute on the Gateway, to prove the exposure path. See [Smoke test](#smoke-test).        |
 | `smokeTest.backend.port` / `.body`                                                    | `8080` / `caddy-gateway smoke test OK`                                            | Unprivileged backend port, and the body it answers (also what the hook asserts).                                                 |
 | `smokeTest.test.enabled` / `.scheme` / `.port`                                         | `true` / `http` / derived from the listener                                       | `helm test` pod that curls the **data plane** Service in-cluster with the right `Host` header.                                    |
 | `smokeTest.test.expectedBody`                                                         | same as `smokeTest.body`                                                          | Body the hook asserts after checking for `200`.                                                                                  |

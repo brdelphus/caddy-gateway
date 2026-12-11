@@ -675,9 +675,11 @@ referenceGrants: []
 smokeTest:
   enabled: false
 
-  # Hostname the HTTPRoute matches. It does not need to resolve; the test sets
-  # the Host header explicitly. A real DNS name only matters for outside checks.
-  hostname: smoke.example.com
+  # Hostname the HTTPRoute matches. Empty is the useful default: with no
+  # spec.hostnames the route matches ANY host on the listener, so a probe needs
+  # no domain at all. Set it when the listener itself restricts hostnames, or
+  # when several routes share one listener and each must claim its own name.
+  hostname: ""
 
   # Gateway listener the route attaches to. Must name a listener in
   # gateway.listeners; empty lets the Gateway pick.

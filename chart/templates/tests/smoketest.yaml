@@ -61,8 +61,14 @@ spec:
           set -eu
           url="{{ $url }}"
           host="{{ $smoke.hostname }}"
-          echo "GET $url (Host: $host)"
-          code=$(curl {{ $insecure }}-sS --max-time 15 -o /tmp/body -w '%{http_code}' -H "Host: $host" "$url")
+          if [ -n "$host" ]; then
+            echo "GET $url (Host: $host)"
+            set -- -H "Host: $host"
+          else
+            echo "GET $url (any host)"
+            set --
+          fi
+          code=$(curl {{ $insecure }}-sS --max-time 15 -o /tmp/body -w '%{http_code}' "$@" "$url")
           body=$(cat /tmp/body)
           echo "status: $code"
           echo "body: $body"
