@@ -96,9 +96,11 @@ image:
   # IfNotPresent | Always | Never
   pullPolicy: IfNotPresent
 
-# Secrets used to pull the controller image. The package is private, so an
-# anonymous pull fails with `401 Unauthorized` and the pod sits in ErrImagePull;
-# the secret has to exist in the release namespace, not only where you created it.
+# Secrets used to pull the controller image. The `caddy-gateway` package is
+# private, so an anonymous pull fails with `401 Unauthorized` and the pod sits in
+# ErrImagePull; the secret has to exist in the release namespace, not only where
+# you created it. The data plane package (`caddy-gateway-dataplane`) is public
+# and does not need it.
 #   kubectl create secret docker-registry ghcr -n <namespace> \
 #     --docker-server=ghcr.io --docker-username=<user> --docker-password=<PAT>
 # Example:
@@ -304,13 +306,15 @@ dataPlane:
   image:
     # A stock caddy image speaks HTTP only: TCP/UDP/TLS listeners need caddy-l4,
     # the WAF filter needs coraza, RequestMirror needs caddy-request-mirror.
-    # Published by this fork as ghcr.io/brdelphus/caddy-waf as a multi-arch
-    # manifest (linux/amd64 + linux/arm64); build your own from
-    # caddy.Containerfile with CORAZA_VERSION and MIRROR_VERSION set.
+    # Published by this fork as ghcr.io/brdelphus/caddy-gateway-dataplane, a
+    # public multi-arch manifest (linux/amd64 + linux/arm64) built by the
+    # workflow in .github/workflows/caddy.yaml from caddy.Containerfile. Build
+    # your own with CADDY_L4_VERSION, CORAZA_VERSION and MIRROR_VERSION set.
+    # This tag is not semver on purpose: it tracks the Caddy version it wraps.
     registry: ghcr.io
-    repository: brdelphus/caddy-waf
+    repository: brdelphus/caddy-gateway-dataplane
     # Empty means "use .Chart.AppVersion".
-    tag: "2.11.9-mirror-r1"
+    tag: "caddy-2.11.9"
     # IfNotPresent | Always | Never
     pullPolicy: IfNotPresent
 

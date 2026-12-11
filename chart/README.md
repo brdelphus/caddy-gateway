@@ -71,12 +71,12 @@ directory` when the volume is missing. The referenced Issuer (default
    load balancer controller, either install one (MetalLB, kube-vip, k3s
    servicelb) or patch the Service status by hand.
 
-4. **Pull credentials for the images.** Both packages this chart points at are
-   private on GHCR — `ghcr.io/brdelphus/caddy-gateway` (controller) and
-   `ghcr.io/brdelphus/caddy-waf` (data plane) — so an anonymous pull answers
-   `401 Unauthorized` and the pods sit in `ErrImagePull`. Create the pull secret
-   **in the release namespace** (a secret in another namespace does nothing) and
-   pass it by name:
+4. **Pull credentials for the images.** The controller package
+   `ghcr.io/brdelphus/caddy-gateway` is private, so an anonymous pull answers
+   `401 Unauthorized` and the pod sits in `ErrImagePull`. The data plane package
+   `ghcr.io/brdelphus/caddy-gateway-dataplane` is public and pulls without
+   credentials. Create the pull secret **in the release namespace** (a secret in
+   another namespace does nothing) and pass it by name:
 
    ```sh
    kubectl create secret docker-registry ghcr -n caddy-system \
@@ -196,7 +196,7 @@ The table below is the quick reference.
 | `dataPlane.enabled`                                                                   | `true`                                                                            | Install the Caddy data plane.                                                                                                    |
 | `dataPlane.name`                                                                      | `caddy`                                                                           | Name of the data plane Deployment/Service.                                                                                       |
 | `dataPlane.replicaCount` / `.strategy`                                                | `1` / `Recreate`                                                                  | `Recreate` because the listeners may use host ports.                                                                             |
-| `dataPlane.image.{registry,repository,tag}`                                           | `ghcr.io/brdelphus/caddy-waf` / `2.11.9-mirror-r1`                                | Image with caddy-l4, coraza and request-mirror.                                                                                  |
+| `dataPlane.image.{registry,repository,tag}`                                           | `ghcr.io/brdelphus/caddy-gateway-dataplane` / `caddy-2.11.9`                      | Image with caddy-l4, coraza and request-mirror.                                                                                  |
 | `dataPlane.serviceAccount.{create,name}`                                              | `true` / empty (data plane name)                                                  | ServiceAccount for the pods; bound to `system:auth-delegator`.                                                                   |
 | `dataPlane.podSecurityContext`                                                        | `runAsUser 1000`, `fsGroup 100`, `RuntimeDefault`, `ip_unprivileged_port_start=0` | Non-root ports 80/443 and readable CSI files (`ca.crt` is mode 0600, so the `fsGroup` matters).                                  |
 | `dataPlane.admin.port` / `.rbacProxy.port`                                            | `2019` / `2021`                                                                   | Caddy admin API and the TLS proxy in front of it.                                                                                |

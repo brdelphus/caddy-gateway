@@ -69,9 +69,10 @@ namespace programmed by a controller installed elsewhere. See [chart/README.md](
 
 ### Data plane image
 
-The chart defaults to `ghcr.io/brdelphus/caddy-waf`, a Caddy build with `caddy-l4` (TCP/UDP
-listeners), Coraza (WAF) and `caddy-request-mirror`, which a stock Caddy image cannot serve.
-The image is published as a multi-arch manifest: `linux/amd64` and `linux/arm64`.
+The chart defaults to `ghcr.io/brdelphus/caddy-gateway-dataplane:caddy-2.11.9`, a Caddy build
+with `caddy-l4` (TCP/UDP listeners), Coraza (WAF) and `caddy-request-mirror`, which a stock Caddy
+image cannot serve. The image is public and published as a multi-arch manifest (`linux/amd64` and
+`linux/arm64`) by `.github/workflows/caddy.yaml` from `caddy.Containerfile`.
 
 ## Sponsorship/Donation
 
