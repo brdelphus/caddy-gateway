@@ -3,12 +3,11 @@ name: caddy-gateway
 description: A Helm chart for the Caddy Kubernetes Gateway API controller
 type: application
 
-# Chart version. Must be valid SemVer — the previous value carried a leading "v"
-# and Helm refused to treat the chart as valid SemVer.
-version: v0.2.74
+# Chart version. Valid SemVer only: a leading "v" makes Helm reject the chart.
+version: 0.2.81
 
 # Version of the controller and data plane images pulled by default.
-appVersion: "v0.2.74"
+appVersion: "v0.2.81"
 icon: https://caddyserver.com/resources/images/caddy-logo.svg
 home: https://github.com/butlergroup/caddy-gateway
 sources:
