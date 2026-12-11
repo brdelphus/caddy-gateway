@@ -16,8 +16,13 @@ on:
 
 env:
   CADDY_VERSION: 2.11.9
-  CADDY_BUILDER_HASH: sha256:debf8261e1329521375b2b780e854f0fd0f34d47d866df1cd31647f21b139257
-  CADDY_HASH: sha256:05d7be1eb161002c57802c6e55758fb833decec4de0ad085a91306d42c7dba41
+  # Digest pins are for the multi-arch index so the same arguments serve both
+  # platforms buildx builds.
+  CADDY_BUILDER_HASH: sha256:8e55b867a920d1aa86d7889e73a4e06740443d6d8d7c85580f648af860c6169c
+  CADDY_HASH: sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+  CADDY_L4_VERSION: v0.1.3
+  CORAZA_VERSION: v2.6.2
+  MIRROR_VERSION: v0.1.0
 
 jobs:
   build-image:
@@ -71,6 +76,9 @@ jobs:
             CADDY_VERSION=${{ env.CADDY_VERSION }}
             CADDY_BUILDER_HASH=${{ env.CADDY_BUILDER_HASH }}
             CADDY_HASH=${{ env.CADDY_HASH }}
+            CADDY_L4_VERSION=${{ env.CADDY_L4_VERSION }}
+            CORAZA_VERSION=${{ env.CORAZA_VERSION }}
+            MIRROR_VERSION=${{ env.MIRROR_VERSION }}
 
       - name: Run Trivy vulnerability scanner
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
