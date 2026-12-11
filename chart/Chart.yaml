@@ -4,7 +4,7 @@ description: A Helm chart for the Caddy Kubernetes Gateway API controller
 type: application
 
 # Chart version. Valid SemVer only: a leading "v" makes Helm reject the chart.
-version: 0.2.81
+version: 0.2.82
 
 # Version of the controller and data plane images pulled by default.
 appVersion: "v0.2.81"
