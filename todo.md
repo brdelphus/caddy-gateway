@@ -83,6 +83,23 @@ much damage they do if forgotten.
 
 ## P2 — lab fixture set
 
+- [ ] **Exposure of the data plane is still undefined.** Measured on k3s-v3
+      (11/dez/2026): the Gateway's `PROGRAMMED=True` and
+      `status.loadBalancer.ingress: 10.2.1.3` are fiction — the cluster runs no
+      servicelb/klipper, no MetalLB, no kube-vip, so nothing programmed that VIP
+      (the chart README lists it as prerequisite #3). What actually answers:
+      ClusterIP `:80`/`:8099` inside the cluster (421 for an unknown host) and
+      the nodePorts **only on the node holding the pod** (rmaster-02), because
+      the Service is `externalTrafficPolicy: Local`. `10.2.1.3:80` is served by
+      the ingress Caddy (hostPort), not by the gateway. Options, in cost order:
+      MetalLB L2 with an address from the VCN subnet (private-only: OCI cannot
+      announce a public IP by ARP, and the VNIC needs
+      `--skip-source-dest-check true`); the OCI Cloud Controller Manager with
+      the Always Free Flexible LB (10 Mbps, one per tenancy — but k3s needs
+      `--disable-cloud-controller` plus `cloud-provider=external` on all four
+      nodes); or leave it as is (ingress on hostPort 80/443, gateway by NodePort
+      `Local`). Not started, deliberately.
+
 - [ ] **The lab is not a git repository.** `charts/lab-stack/` (chart, `files/`
       with the probe script and the fixture certificates) and `gateway-values.yaml`
       exist only on one machine. `git init` + commit so the fixture set survives.
