@@ -217,10 +217,11 @@ pins a port per listener), `clusterIP` (inside the cluster only) or `hostPort`
 `dataPlane.replicaCount: 1`, `strategy: Recreate` and a PodSecurity level that
 allows hostPort). Anything else fails the render.
 
-Note on image tags: the public GHCR repository carries `latest` and tags up to
-`v0.2.12`. Versioned images matching `appVersion` live in the project's private
-registry, so overriding `image.tag` with a tag that is not published leaves the
-pod in `ImagePullBackOff`.
+Note on image tags: `ghcr.io/brdelphus/caddy-gateway` publishes `latest` and the
+tag matching `appVersion` (`v0.2.81`), both as multi-arch manifests
+(`linux/amd64` + `linux/arm64`). The tags left over from the old build loop
+(`v0.2.7x-*-arm64`) were removed, so overriding `image.tag` with one of them
+leaves the pod in `ImagePullBackOff`.
 
 ## Verified
 

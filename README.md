@@ -65,7 +65,9 @@ ships a Helm chart that installs the controller together with a Caddy data plane
 `chart/` installs the controller and, optionally, a Caddy data plane: the admin API sits behind
 `kube-rbac-proxy` with a cert-manager issued serving certificate, and the data plane Service and
 Deployment ports follow `gateway.listeners`. The chart can also run the data plane alone in a
-namespace programmed by a controller installed elsewhere. See [chart/README.md](./chart/README.md).
+namespace programmed by a controller installed elsewhere. The optional `referenceGrants` values
+render as `gateway.networking.k8s.io/v1`, the version `ReferenceGrant` has been served from since
+Gateway API v1.0. See [chart/README.md](./chart/README.md).
 
 ### Data plane image
 
@@ -73,6 +75,17 @@ The chart defaults to `ghcr.io/brdelphus/caddy-gateway-dataplane:caddy-2.11.9`, 
 with `caddy-l4` (TCP/UDP listeners), Coraza (WAF) and `caddy-request-mirror`, which a stock Caddy
 image cannot serve. The image is public and published as a multi-arch manifest (`linux/amd64` and
 `linux/arm64`) by `.github/workflows/caddy.yaml` from `caddy.Containerfile`.
+
+The three tags in the private `ghcr.io/brdelphus/caddy-waf` repository are multi-arch too, and
+differ only in modules: `2.11.9-mirror-r1` (l4 + Coraza + mirror), `2.11.9-mirror-arm64` (same
+binary) and `2.11.9-coraza-arm64` (l4 + Coraza, no mirror). Despite the `-arm64` suffix they carry
+both `linux/amd64` and `linux/arm64`.
+
+Each multi-arch image occupies **one tagged version plus one untagged version per platform** in
+the GHCR package. Those untagged versions are the children of the manifest list: deleting them
+leaves `latest` resolving to manifests that no longer exist and pulls fail with
+`manifest unknown`. When pruning a package, keep the tagged version and every digest listed by
+`podman manifest inspect <image>:<tag>`.
 
 ## Sponsorship/Donation
 
@@ -115,7 +128,9 @@ for any Route resources and is where your requests will be processed.
 
 ## Gateway API Support
 
-Requires Gateway API v1.7.0 CRDs. The controller reads whichever version of each CRD the API server serves, so older bundles keep working; the experimental ones are needed for `ListenerSet`, `BackendTLSPolicy`, `TLSRoute`, `TCPRoute` and `UDPRoute`
+Requires Gateway API v1.7.0 CRDs. The controller reads whichever version of each CRD the API server serves, so older bundles keep working.
+
+Since Gateway API v1.7.0 every kind the controller programs — including `ListenerSet`, `BackendTLSPolicy`, `TLSRoute`, `TCPRoute` and `UDPRoute` — is served from the **standard** channel, so `standard-install.yaml` is enough. The experimental bundle only adds the `gateway.networking.x-k8s.io` mesh CRDs (`xmeshes`, `xbackends`, `xbackendtrafficpolicies`, `xtelemetrypolicies`), which this controller does not program. Installing both channels side by side makes the controller log `Multiple Gateway API channels are installed on the cluster`.
 
 ### Resource Support
 
@@ -126,15 +141,16 @@ These are the Gateway API resources the controller reconciles and reports status
 - [x] [ReferenceGrant](https://gateway-api.sigs.k8s.io/references/spec/#referencegrant)
 - [x] [HTTPRoute](https://gateway-api.sigs.k8s.io/references/spec/#httproute)
 - [x] [GRPCRoute](https://gateway-api.sigs.k8s.io/references/spec/#grpcroute)
-- [x] [TLSRoute](https://gateway-api.sigs.k8s.io/references/spec/#tlsroute) _experimental CRD_
-- [x] [TCPRoute](https://gateway-api.sigs.k8s.io/references/spec/#tcproute) _experimental CRD_
-- [x] [UDPRoute](https://gateway-api.sigs.k8s.io/references/spec/#udproute) _experimental CRD_
-- [x] [BackendTLSPolicy](https://gateway-api.sigs.k8s.io/references/spec/#backendtlspolicy) _experimental CRD_
-- [x] [ListenerSet](https://gateway-api.sigs.k8s.io/references/spec/#listenerset) _experimental CRD_
-- [ ] [BackendLBPolicy](https://gateway-api.sigs.k8s.io/geps/gep-1619/) _experimental, not implemented_
+- [x] [TLSRoute](https://gateway-api.sigs.k8s.io/references/spec/#tlsroute)
+- [x] [TCPRoute](https://gateway-api.sigs.k8s.io/references/spec/#tcproute)
+- [x] [UDPRoute](https://gateway-api.sigs.k8s.io/references/spec/#udproute)
+- [x] [BackendTLSPolicy](https://gateway-api.sigs.k8s.io/references/spec/#backendtlspolicy)
+- [x] [ListenerSet](https://gateway-api.sigs.k8s.io/references/spec/#listenerset)
+- [ ] [BackendLBPolicy](https://gateway-api.sigs.k8s.io/geps/gep-1619/) _not implemented_
 
-The experimental resources need the `experimental-install.yaml` CRDs; with the `standard-install.yaml`
-set the controller keeps running but the routes and policies simply do not exist in the cluster.
+All of the above ship in `standard-install.yaml` for Gateway API v1.7.0. On an older bundle
+where they only exist in `experimental-install.yaml`, the controller keeps running but the routes
+and policies simply do not exist in the cluster.
 
 The [Ingress](https://kubernetes.io/docs/concepts/services-networking/ingress/) resource is not
 supported and support is not planned, sorry.
@@ -208,15 +224,19 @@ components like networking and DNS.
 This repository doesn't contain any CRDs, instead it relies on the standardized Kubernetes Gateway
 API resources. See <https://gateway-api.sigs.k8s.io/guides/#installing-gateway-api> for more details.
 
-We recommend installing all Gateway API CRDs, including those that are experimental.
+Install the **standard** bundle. In Gateway API v1.7.0 it already carries every kind the controller
+programs, `TLSRoute`, `TCPRoute`, `UDPRoute` and `ListenerSet` included.
 
 ```bash
-# Install Gateway API CRDs (including those that are experimental)
-kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/experimental-install.yaml
-
-# Install Gateway API CRDs (only stable resources)
-# NOTE: **Do not use this command if you already ran the `experimental-install`**
+# Install Gateway API CRDs (standard channel — enough for every supported resource)
 kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml
+
+# Install Gateway API CRDs (experimental channel)
+# NOTE: **Do not use this command if you already ran the `standard-install`**
+# It adds only the gateway.networking.x-k8s.io mesh CRDs, which this controller
+# does not program, and makes the controller log "Multiple Gateway API channels
+# are installed on the cluster".
+kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/experimental-install.yaml
 ```
 
 ### Installing the Controller and Caddy
