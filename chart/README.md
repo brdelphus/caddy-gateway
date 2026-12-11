@@ -273,12 +273,22 @@ The table below is the quick reference.
 | `smokeTest.test.enabled` / `.scheme` / `.port`                                        | `true` / `http` / derived from the listener                                       | `helm test` pod that curls the **data plane** Service in-cluster with the right `Host` header.                                   |
 | `smokeTest.test.expectedBody`                                                         | same as `smokeTest.body`                                                          | Body the hook asserts after checking for `200`.                                                                                  |
 
-`service.exposure` decides how clients reach the data plane: `loadBalancer`
-(Service type LoadBalancer), `nodePort` (Service type NodePort, `service.nodePorts`
-pins a port per listener), `clusterIP` (inside the cluster only) or `hostPort`
-(Service type ClusterIP plus hostPort bound by the CNI on the node — needs
-`dataPlane.replicaCount: 1`, `strategy: Recreate` and a PodSecurity level that
-allows hostPort). Anything else fails the render.
+`service.exposure` decides how clients reach the data plane — one selector instead
+of colouring `service.type` and the pod's host ports independently:
+
+| `service.exposure`       | Service type   | host ports | when                                                                               |
+| ------------------------ | -------------- | ---------- | ---------------------------------------------------------------------------------- |
+| `loadBalancer` (default) | `LoadBalancer` | off        | a cloud CCM or a manually managed LB sits in front                                 |
+| `nodePort`               | `NodePort`     | off        | the LB is created outside Kubernetes; `service.nodePorts` pins a port per listener |
+| `clusterIP`              | `ClusterIP`    | off        | in-cluster only, reached through another proxy                                     |
+| `hostPort`               | `ClusterIP`    | on         | bare metal: the CNI binds the node's ports directly                                |
+
+Anything else fails the render.
+
+`hostPort` is the one case that still renders a Service: the data plane Service
+is how the controller discovers the pod's endpoints, so it stays as ClusterIP
+while the ports are bound on the node. It also needs `dataPlane.replicaCount: 1`,
+`strategy: Recreate` and a PodSecurity level that allows hostPort.
 
 Note on image tags: `ghcr.io/brdelphus/caddy-gateway` publishes `latest` and the
 tag matching `appVersion` (`v0.2.81`), both as multi-arch manifests
