@@ -701,6 +701,18 @@ smokeTest:
       registry: docker.io
       repository: curlimages/curl
       tag: "8.11.1"
+
+    # The hook probes the DATA PLANE Service (never the backend, which would
+    # answer even with no route attached), so the scheme has to match the
+    # listener: https gets `curl -k`, since a smoke run hits a certificate the
+    # client cannot verify yet.
+    scheme: http
+
+    # Port on the data plane Service to probe. Empty derives it from the
+    # gateway.listeners entry named in smokeTest.listenerName, so 80, 443 and
+    # custom ports all work without a second value.
+    port: ""
+
     expectedBody: caddy-gateway smoke test OK
 
 # ---------------------------------------------------------------------------

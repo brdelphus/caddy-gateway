@@ -183,20 +183,33 @@ helm upgrade --install caddy-gateway ./chart -n caddy-system --create-namespace 
 helm test caddy-gateway -n caddy-system --logs
 ```
 
-The hook pod curls the data plane **in-cluster** with the `Host` header, so it
-covers Gateway → HTTPRoute → backend and never depends on DNS or the load
+The hook pod curls the **data plane** Service in-cluster with the `Host` header,
+so it covers Gateway → HTTPRoute → backend and never depends on DNS or the load
 balancer being ready:
 
 ```
-GET http://caddy-smoke.caddy-system.svc.cluster.local/ (Host: edge.lab.example.com)
+GET http://caddy.caddy-system.svc.cluster.local:80/ (Host: edge.lab.example.com)
+status: 200
 body: caddy-gateway smoke test OK
 PASS
 ```
 
-To check the load balancer itself, curl its address with the same `Host`. A `421
-Misdirected Request` there means the data plane is reached but no route matches
-the hostname — which is what the smoke test exists to distinguish from a broken
-load balancer.
+It is deliberately not pointed at the backend Service: curling the backend
+directly returns `200` even with no route attached, which is a false pass. Pointed
+at the data plane, the same probe distinguishes the three failure modes:
+
+| Result | Meaning |
+| ------ | ------- |
+| `200` + body | the whole in-cluster path works |
+| `421` | the data plane answered, but no route matches the hostname |
+| connection error / `503` | the data plane itself is not serving |
+
+The port is derived from the `gateway.listeners` entry named in
+`smokeTest.listenerName`, so `http` (80), `https` (443) and custom ports all work
+without a second value; `smokeTest.test.scheme: https` adds `curl -k`, since a
+smoke run hits a certificate the client cannot verify yet.
+
+To check the load balancer itself, curl its address with the same `Host`.
 
 Two deliberate choices: the backend listens on `8080` so the pod needs no
 capability (`NET_BIND_SERVICE`) and stays admissible under the restricted Pod
@@ -246,7 +259,8 @@ The table below is the quick reference.
 | `referenceGrants[]`                                                                   | empty                                                                             | Optional ReferenceGrant objects.                                                                                                 |
 | `smokeTest.enabled` / `.hostname` / `.listenerName`                                   | `false` / `smoke.example.com` / `http`                                            | Throwaway Caddy backend + Service + HTTPRoute on the Gateway, to prove the exposure path. See [Smoke test](#smoke-test).        |
 | `smokeTest.backend.port` / `.body`                                                    | `8080` / `caddy-gateway smoke test OK`                                            | Unprivileged backend port, and the body it answers (also what the hook asserts).                                                 |
-| `smokeTest.test.enabled` / `.expectedBody`                                            | `true` / same as `.body`                                                          | `helm test` pod that curls the data plane in-cluster with the right `Host` header.                                               |
+| `smokeTest.test.enabled` / `.scheme` / `.port`                                         | `true` / `http` / derived from the listener                                       | `helm test` pod that curls the **data plane** Service in-cluster with the right `Host` header.                                    |
+| `smokeTest.test.expectedBody`                                                         | same as `smokeTest.body`                                                          | Body the hook asserts after checking for `200`.                                                                                  |
 
 `service.exposure` decides how clients reach the data plane: `loadBalancer`
 (Service type LoadBalancer), `nodePort` (Service type NodePort, `service.nodePorts`

@@ -1,8 +1,27 @@
 {{- if and .Values.smokeTest.enabled .Values.smokeTest.test.enabled }}
+{{- $smoke := .Values.smokeTest }}
+{{- $t := $smoke.test }}
 {{- $name := printf "%s-smoke" (include "caddy-gateway.dataPlaneName" .) }}
+{{- $dpName := include "caddy-gateway.dataPlaneName" . }}
 {{- $ns := include "caddy-gateway.namespace" . }}
-{{- $t := .Values.smokeTest.test }}
+{{- $scheme := default "http" $t.scheme }}
+{{- $port := $t.port }}
+{{/* Derive the probe port from the Gateway listener the route attaches to, so
+the hook works for 80, 443 or any custom listener port without an extra value. */}}
+{{- if not $port }}
+{{- range .Values.gateway.listeners }}
+{{- if and (eq .name $smoke.listenerName) .port }}
+{{- $port = .port }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $port = default 80 $port }}
+{{/* A smoke run usually hits a certificate the client cannot verify yet. */}}
+{{- $insecure := ternary "-k " "" (eq $scheme "https") }}
 {{- $image := printf "%s/%s:%s" $t.image.registry $t.image.repository $t.image.tag }}
+{{/* Probe the DATA PLANE Service, never the backend: hitting the backend
+directly would pass even with no route attached. */}}
+{{- $url := printf "%s://%s.%s.svc.cluster.local:%v/" $scheme $dpName $ns $port }}
 apiVersion: v1
 kind: Pod
 metadata:
@@ -12,12 +31,13 @@ metadata:
     app.kubernetes.io/name: {{ $name }}
     app.kubernetes.io/component: smoke-test
     app.kubernetes.io/instance: {{ $name }}
-    app.kubernetes.io/part-of: {{ include "caddy-gateway.dataPlaneName" . }}
+    app.kubernetes.io/part-of: {{ $dpName }}
     app.kubernetes.io/managed-by: {{ .Release.Service }}
     helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
   annotations:
-    # `helm test <release>` runs this. It proves the whole in-cluster path
-    # (data plane -> HTTPRoute -> backend) without needing the load balancer.
+    # `helm test <release>` runs this. It proves the in-cluster path
+    # data plane -> HTTPRoute -> backend, without needing the load balancer,
+    # DNS or any external reachability.
     "helm.sh/hook": test
     "helm.sh/hook-delete-policy": before-hook-creation
 spec:
@@ -39,11 +59,18 @@ spec:
       args:
         - |
           set -eu
-          url="http://{{ $name }}.{{ $ns }}.svc.cluster.local/"
-          echo "GET $url (Host: {{ .Values.smokeTest.hostname }})"
-          body=$(curl -sS --max-time 15 -H "Host: {{ .Values.smokeTest.hostname }}" "$url")
+          url="{{ $url }}"
+          host="{{ $smoke.hostname }}"
+          echo "GET $url (Host: $host)"
+          code=$(curl {{ $insecure }}-sS --max-time 15 -o /tmp/body -w '%{http_code}' -H "Host: $host" "$url")
+          body=$(cat /tmp/body)
+          echo "status: $code"
           echo "body: $body"
-          echo "$body" | grep -q "{{ $t.expectedBody }}"
+          # Assert the status first: a 421 here means the data plane answered but
+          # no route matched the hostname, which is a different failure from a
+          # backend that is not serving.
+          [ "$code" = "200" ] || { echo "FAIL: expected 200, got $code"; exit 1; }
+          echo "$body" | grep -q "{{ $t.expectedBody }}" || { echo "FAIL: body mismatch"; exit 1; }
           echo "PASS"
       securityContext:
         allowPrivilegeEscalation: false
