@@ -170,10 +170,45 @@ One caveat: a route names the Gateway as its parent, never the ListenerSet. The
 route picks a delegated listener by `sectionName` or `port`, and the controller
 re-evaluates the attachment whenever the set changes.
 
+## Smoke test
+
+`smokeTest.enabled=true` deploys a throwaway Caddy backend (`<dataPlane>-smoke`),
+a ClusterIP Service and an HTTPRoute on the Gateway, so a fresh cluster or a newly
+attached load balancer can be proven before real traffic lands.
+
+```sh
+helm upgrade --install caddy-gateway ./chart -n caddy-system --create-namespace \
+  --set smokeTest.enabled=true \
+  --set smokeTest.hostname=edge.lab.example.com
+helm test caddy-gateway -n caddy-system --logs
+```
+
+The hook pod curls the data plane **in-cluster** with the `Host` header, so it
+covers Gateway → HTTPRoute → backend and never depends on DNS or the load
+balancer being ready:
+
+```
+GET http://caddy-smoke.caddy-system.svc.cluster.local/ (Host: edge.lab.example.com)
+body: caddy-gateway smoke test OK
+PASS
+```
+
+To check the load balancer itself, curl its address with the same `Host`. A `421
+Misdirected Request` there means the data plane is reached but no route matches
+the hostname — which is what the smoke test exists to distinguish from a broken
+load balancer.
+
+Two deliberate choices: the backend listens on `8080` so the pod needs no
+capability (`NET_BIND_SERVICE`) and stays admissible under the restricted Pod
+Security Standard, and the backend image is Caddy rather than a generic web
+server, so the probe exercises the same software the data plane runs.
+
+Leave it disabled in production — it is a probe, not a workload.
+
 ## Values
 
 `values.yaml` is the annotated menu: every key is documented in place, with the shipped
-value, an example of the alternative and why the option exists. Section 9 of that file
+value, an example of the alternative and why the option exists. Section 10 of that file
 lists what the controller supports through Gateway API objects (HTTPRoute filters,
 GRPCRoute, TLSRoute, TCPRoute, UDPRoute, BackendTLSPolicy), which are not chart values.
 
@@ -209,6 +244,9 @@ The table below is the quick reference.
 | `gateway.tls.frontend.{default,perPort}`                                              | empty                                                                             | `AllowValidOnly` / `AllowInsecureFallback` for client-certificate validation.                                                    |
 | `listenerSets[]`                                                                      | empty                                                                             | `name`, `parentRef`, set-wide `hostname`, and `listeners[]` with `name`, `port`, `protocol`, `hostname`, `allowedRoutes`, `tls`. |
 | `referenceGrants[]`                                                                   | empty                                                                             | Optional ReferenceGrant objects.                                                                                                 |
+| `smokeTest.enabled` / `.hostname` / `.listenerName`                                   | `false` / `smoke.example.com` / `http`                                            | Throwaway Caddy backend + Service + HTTPRoute on the Gateway, to prove the exposure path. See [Smoke test](#smoke-test).        |
+| `smokeTest.backend.port` / `.body`                                                    | `8080` / `caddy-gateway smoke test OK`                                            | Unprivileged backend port, and the body it answers (also what the hook asserts).                                                 |
+| `smokeTest.test.enabled` / `.expectedBody`                                            | `true` / same as `.body`                                                          | `helm test` pod that curls the data plane in-cluster with the right `Host` header.                                               |
 
 `service.exposure` decides how clients reach the data plane: `loadBalancer`
 (Service type LoadBalancer), `nodePort` (Service type NodePort, `service.nodePorts`
@@ -232,3 +270,8 @@ reached `2/2 Running`, the client certificate was issued by the referenced
 issuer, the Gateway reported `Programmed=True`, and requests through the Service
 returned `200 OK` on the plain HTTP listener and on the TLS listener terminated
 with the referenced Secret.
+
+The smoke test was exercised on a 4-node arm64 cluster exposed through an OCI
+Flexible Load Balancer: `helm test` returned `PASS` against the data plane, and
+the same `Host` through the load balancer's public address returned the backend
+body with `Via: 1.1 Caddy`.

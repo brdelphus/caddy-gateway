@@ -10,7 +10,7 @@
 # installs the controller only, and every section below can be switched on or
 # off independently.
 #
-# Section 9 lists what the controller supports but the chart cannot express as a
+# Section 10 lists what the controller supports but the chart cannot express as a
 # value, because it belongs to Gateway API objects and not to the release. Those
 # entries carry a ready-to-paste example, so this file is the single menu of
 # supported options.
@@ -24,7 +24,8 @@
 #  6. Gateway ........................... listeners per protocol, frontend mTLS
 #  7. Delegation ........................ ListenerSet and ReferenceGrant
 #  8. Extras ............................ volumes, security contexts, tolerations
-#  9. By object, not by value ........... HTTPRoute filters, GRPCRoute, TLSRoute,
+#  9. Smoke test ........................ throwaway Caddy backend + helm test
+# 10. By object, not by value ........... HTTPRoute filters, GRPCRoute, TLSRoute,
 #                                        TCPRoute, UDPRoute, BackendTLSPolicy
 
 # ---------------------------------------------------------------------------
@@ -655,7 +656,55 @@ listenerSets: []
 referenceGrants: []
 
 # ---------------------------------------------------------------------------
-# 9. Supported by the controller, configured by objects (not by these values)
+# 9. Smoke test
+# ---------------------------------------------------------------------------
+
+# An optional end-to-end check of the exposure path: deploys a throwaway Caddy
+# backend, a Service and an HTTPRoute on the Gateway, so a brand new cluster or
+# a newly attached load balancer can be proven before real traffic lands.
+#
+#   helm upgrade --install ... --set smokeTest.enabled=true \
+#     --set smokeTest.hostname=smoke.example.com
+#   helm test <release>
+#
+# The test pod curls the data plane in-cluster with the Host header, so it
+# validates Gateway -> route -> backend without involving the load balancer.
+# To check the load balancer itself, curl its address with the same Host.
+#
+# Leave it disabled in production: it is a probe, not a workload.
+smokeTest:
+  enabled: false
+
+  # Hostname the HTTPRoute matches. It does not need to resolve; the test sets
+  # the Host header explicitly. A real DNS name only matters for outside checks.
+  hostname: smoke.example.com
+
+  # Gateway listener the route attaches to. Must name a listener in
+  # gateway.listeners; empty lets the Gateway pick.
+  listenerName: http
+
+  # Body the backend answers with, also what the test asserts.
+  body: caddy-gateway smoke test OK
+
+  backend:
+    image:
+      registry: docker.io
+      repository: library/caddy
+      tag: "2.11.9"
+    # Unprivileged on purpose: the pod then runs without any capability, which
+    # keeps it admissible under the restricted Pod Security Standard.
+    port: 8080
+
+  test:
+    enabled: true
+    image:
+      registry: docker.io
+      repository: curlimages/curl
+      tag: "8.11.1"
+    expectedBody: caddy-gateway smoke test OK
+
+# ---------------------------------------------------------------------------
+# 10. Supported by the controller, configured by objects (not by these values)
 # ---------------------------------------------------------------------------
 
 # Everything below is programmed by the controller but lives in Gateway API
