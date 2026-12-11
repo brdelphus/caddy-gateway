@@ -304,14 +304,13 @@ dataPlane:
   image:
     # A stock caddy image speaks HTTP only: TCP/UDP/TLS listeners need caddy-l4,
     # the WAF filter needs coraza, RequestMirror needs caddy-request-mirror.
-    # Published by this fork as ghcr.io/brdelphus/caddy-waf; the tags are arm64
-    # only, which is what the nodes this fork is tested on run. On amd64 build it
-    # yourself from caddy.Containerfile with CORAZA_VERSION set, or point the
-    # repository at your own mirror.
+    # Published by this fork as ghcr.io/brdelphus/caddy-waf as a multi-arch
+    # manifest (linux/amd64 + linux/arm64); build your own from
+    # caddy.Containerfile with CORAZA_VERSION and MIRROR_VERSION set.
     registry: ghcr.io
     repository: brdelphus/caddy-waf
     # Empty means "use .Chart.AppVersion".
-    tag: "2.11.9-mirror-r1-arm64"
+    tag: "2.11.9-mirror-r1"
     # IfNotPresent | Always | Never
     pullPolicy: IfNotPresent
 

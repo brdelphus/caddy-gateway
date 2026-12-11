@@ -71,6 +71,7 @@ namespace programmed by a controller installed elsewhere. See [chart/README.md](
 
 The chart defaults to `ghcr.io/brdelphus/caddy-waf`, a Caddy build with `caddy-l4` (TCP/UDP
 listeners), Coraza (WAF) and `caddy-request-mirror`, which a stock Caddy image cannot serve.
+The image is published as a multi-arch manifest: `linux/amd64` and `linux/arm64`.
 
 ## Sponsorship/Donation
 
