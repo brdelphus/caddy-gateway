@@ -71,6 +71,27 @@ directory` when the volume is missing. The referenced Issuer (default
    load balancer controller, either install one (MetalLB, kube-vip, k3s
    servicelb) or patch the Service status by hand.
 
+4. **Pull credentials for the images.** Both packages this chart points at are
+   private on GHCR — `ghcr.io/brdelphus/caddy-gateway` (controller) and
+   `ghcr.io/brdelphus/caddy-waf` (data plane) — so an anonymous pull answers
+   `401 Unauthorized` and the pods sit in `ErrImagePull`. Create the pull secret
+   **in the release namespace** (a secret in another namespace does nothing) and
+   pass it by name:
+
+   ```sh
+   kubectl create secret docker-registry ghcr -n caddy-system \
+     --docker-server=ghcr.io \
+     --docker-username=<github-user> \
+     --docker-password=<PAT with read:packages>
+
+   helm install caddy-gateway ./chart -n caddy-system \
+     --set imagePullSecrets[0].name=ghcr
+   ```
+
+   The data plane reads the same top-level `imagePullSecrets` — there is no
+   separate list for it. Credentials already cached by the kubelet bypass this,
+   which is why a cluster that "always worked" still fails on a fresh node.
+
 ## Install
 
 Controller plus data plane in a fresh namespace:
@@ -167,7 +188,7 @@ The table below is the quick reference.
 | `controller.dataPlaneAccess.serviceAccount.{name,namespace}`                          | empty                                                                             | When `controller.enabled=false`, bind that ServiceAccount to a Role granting `create` on `caddy/config` in this namespace.       |
 | `gatewayClass.create` / `.name`                                                       | `true` / `caddy`                                                                  | GatewayClass toggle and name.                                                                                                    |
 | `leaderElection.enabled` / `.leaseName`                                               | `true` / `657d83d7.caddyserver.com`                                               | `--leader-elect` and the lease granted in the Role.                                                                              |
-| `image.registry` / `.repository` / `.tag`                                             | `ghcr.io` / `butlergroup/caddy-gateway` / `latest`                                | Controller image.                                                                                                                |
+| `image.registry` / `.repository` / `.tag`                                             | `ghcr.io` / `brdelphus/caddy-gateway` / `v0.2.81`                                 | Controller image (multi-arch, private → set `imagePullSecrets`).                                                                 |
 | `certManager.*`                                                                       | `enabled: true`, `issuerName: caddy`                                              | Client certificate for the controller (CSI volume).                                                                              |
 | `internalCA.enabled` / `.issuerName`                                                  | `false` / `""` (= `certManager.issuerName`)                                       | Chart creates the `selfSigned` Issuer → CA Certificate → `ca` Issuer chain instead of expecting one.                             |
 | `internalCA.duration` / `.renewBefore`                                                | `87600h` / `8760h`                                                                | Lifetime and renewal window of that internal CA.                                                                                 |

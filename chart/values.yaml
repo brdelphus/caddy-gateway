@@ -86,17 +86,21 @@ controller:
       namespace: ""
 
 image:
-  # Controller image. Empty tag means "use .Chart.AppVersion". The public
-  # registry only carries tags up to v0.2.12 plus `latest`; the versioned images
-  # used by the upstream project live in a private ACR
-  # (containerbutler.azurecr.io).
+  # Controller image, published by this fork for linux/amd64 and linux/arm64:
+  #   ghcr.io/brdelphus/caddy-gateway:v0.2.81  (and :latest)
+  # The upstream images live in a private ACR; nothing else on ghcr.io carries a
+  # version this chart is tested against.
   registry: ghcr.io
-  repository: butlergroup/caddy-gateway
-  tag: "v0.2.74"
+  repository: brdelphus/caddy-gateway
+  tag: "v0.2.81"
   # IfNotPresent | Always | Never
   pullPolicy: IfNotPresent
 
-# Secrets used to pull the controller image.
+# Secrets used to pull the controller image. The package is private, so an
+# anonymous pull fails with `401 Unauthorized` and the pod sits in ErrImagePull;
+# the secret has to exist in the release namespace, not only where you created it.
+#   kubectl create secret docker-registry ghcr -n <namespace> \
+#     --docker-server=ghcr.io --docker-username=<user> --docker-password=<PAT>
 # Example:
 #   imagePullSecrets:
 #     - name: ghcr-pull
@@ -300,11 +304,14 @@ dataPlane:
   image:
     # A stock caddy image speaks HTTP only: TCP/UDP/TLS listeners need caddy-l4,
     # the WAF filter needs coraza, RequestMirror needs caddy-request-mirror.
-    # Build it with xcaddy and point the repository at the result.
+    # Published by this fork as ghcr.io/brdelphus/caddy-waf; the tags are arm64
+    # only, which is what the nodes this fork is tested on run. On amd64 build it
+    # yourself from caddy.Containerfile with CORAZA_VERSION set, or point the
+    # repository at your own mirror.
     registry: ghcr.io
     repository: brdelphus/caddy-waf
     # Empty means "use .Chart.AppVersion".
-    tag: "v0.2.74"
+    tag: "2.11.9-mirror-r1-arm64"
     # IfNotPresent | Always | Never
     pullPolicy: IfNotPresent
 
