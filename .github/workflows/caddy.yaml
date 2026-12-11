@@ -13,9 +13,18 @@ on:
       - master
     paths:
       - caddy.Containerfile
+      - .github/workflows/caddy.yaml
+  workflow_dispatch:
 
 env:
   CADDY_VERSION: 2.11.9
+  # The data plane is published under its own package name. Pushing it into
+  # `caddy-gateway` fails with `denied: permission_denied: read_package`: that
+  # package was created by a PAT login, so it is private, and the Actions
+  # GITHUB_TOKEN cannot write to a private user package unless the repository is
+  # granted access through the package settings UI. A package first created by
+  # GITHUB_TOKEN from a public repository is public and needs no extra grant.
+  IMAGE_NAME: caddy-gateway-dataplane
   # Digest pins are for the multi-arch index so the same arguments serve both
   # platforms buildx builds.
   CADDY_BUILDER_HASH: sha256:8e55b867a920d1aa86d7889e73a4e06740443d6d8d7c85580f648af860c6169c
@@ -71,7 +80,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           sbom: true
-          tags: ghcr.io/${{ github.repository_owner }}/${{ github.event.repository.name }}:caddy-${{ env.CADDY_VERSION }}
+          tags: ghcr.io/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}:caddy-${{ env.CADDY_VERSION }}
           build-args: |
             CADDY_VERSION=${{ env.CADDY_VERSION }}
             CADDY_BUILDER_HASH=${{ env.CADDY_BUILDER_HASH }}
@@ -83,7 +92,7 @@ jobs:
       - name: Run Trivy vulnerability scanner
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
         with:
-          image-ref: ghcr.io/${{ github.repository_owner }}/${{ github.event.repository.name }}:caddy-${{ env.CADDY_VERSION }}
+          image-ref: ghcr.io/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}:caddy-${{ env.CADDY_VERSION }}
           format: "sarif"
           output: "trivy-results.sarif"
           # exit-code: 1 # fail the workflow if vulnerabilities are found
@@ -97,13 +106,13 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         id: attest
         with:
-          subject-name: ghcr.io/${{ github.repository_owner }}/${{ github.event.repository.name }}
+          subject-name: ghcr.io/${{ github.repository_owner }}/${{ env.IMAGE_NAME }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
 
       - name: GHCR retention policy
         uses: actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55 # v5.0.0
         with:
-          package-name: caddy-gateway
+          package-name: ${{ env.IMAGE_NAME }}
           package-type: container
           min-versions-to-keep: 81
