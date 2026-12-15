@@ -93,7 +93,7 @@ image:
   # version this chart is tested against.
   registry: ghcr.io
   repository: brdelphus/caddy-gateway
-  tag: "v0.2.81"
+  tag: "v0.2.74"
   # IfNotPresent | Always | Never
   pullPolicy: IfNotPresent
 
@@ -315,7 +315,7 @@ dataPlane:
     registry: ghcr.io
     repository: brdelphus/caddy-gateway-dataplane
     # Empty means "use .Chart.AppVersion".
-    tag: "caddy-2.11.9"
+    tag: "v0.2.74"
     # IfNotPresent | Always | Never
     pullPolicy: IfNotPresent
 
@@ -692,7 +692,7 @@ smokeTest:
     image:
       registry: docker.io
       repository: library/caddy
-      tag: "2.11.9"
+      tag: "v0.2.74"
     # Unprivileged on purpose: the pod then runs without any capability, which
     # keeps it admissible under the restricted Pod Security Standard.
     port: 8080
@@ -702,7 +702,7 @@ smokeTest:
     image:
       registry: docker.io
       repository: curlimages/curl
-      tag: "8.11.1"
+      tag: "v0.2.74"
 
     # The hook probes the DATA PLANE Service (never the backend, which would
     # answer even with no route attached), so the scheme has to match the
