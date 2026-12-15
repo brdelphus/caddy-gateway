@@ -1,3 +1,15 @@
+## Caddy Gateway API & Helm Chart Version v0.2.88 (15-12-2026)
+
+#### Fixes
+
+- `ResponseHeaderModifier` (HTTPRoute and GRPCRoute) and the CORS filter now
+  program the Caddy headers handler with `deferred`. Without it Caddy applies
+  the ops to `w.Header()` before running the next handler — before
+  `reverse_proxy` copies the upstream headers — so `remove` never removed a
+  header the backend sent.
+
+---
+
 ## Caddy Gateway API & Helm Chart Version v0.2.74 (12-10-2026)
 
 #### New Features
