@@ -88,12 +88,12 @@ controller:
 
 image:
   # Controller image, published by this fork for linux/amd64 and linux/arm64:
-  #   ghcr.io/brdelphus/caddy-gateway:v0.2.88  (and :latest)
+  #   ghcr.io/brdelphus/caddy-gateway:v0.2.89  (and :latest)
   # The upstream images live in a private ACR; nothing else on ghcr.io carries a
   # version this chart is tested against.
   registry: ghcr.io
   repository: brdelphus/caddy-gateway
-  tag: "v0.2.88"
+  tag: "v0.2.89"
   # IfNotPresent | Always | Never
   pullPolicy: IfNotPresent
 

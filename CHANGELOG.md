@@ -1,4 +1,4 @@
-## Caddy Gateway API & Helm Chart Version v0.2.88 (15-12-2026)
+## Caddy Gateway API & Helm Chart Version v0.2.89 (15-12-2026)
 
 #### Fixes
 
