@@ -129,6 +129,11 @@ func (i *Input) getHTTPServer(s *caddyhttp.Server, l gatewayv1.Listener) (*caddy
 						Handler: "headers",
 						Response: &headers.RespHeaderOps{
 							HeaderOps: getHeaderReplacements(v.Add, v.Set, v.Remove),
+							// Deferred so the ops land when the response is
+							// written: without it Caddy mutates w.Header()
+							// before reverse_proxy copies the upstream headers,
+							// so Remove never removed anything the backend sent.
+							Deferred: true,
 						},
 					}
 				case gatewayv1.HTTPRouteFilterRequestRedirect:

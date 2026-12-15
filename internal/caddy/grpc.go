@@ -84,6 +84,9 @@ func (i *Input) getGRPCRoutes(l gatewayv1.Listener) ([]caddyhttp.Route, error) {
 						Handler: "headers",
 						Response: &headers.RespHeaderOps{
 							HeaderOps: getHeaderReplacements(v.Add, v.Set, v.Remove),
+							// Deferred so Remove applies after the upstream
+							// headers are copied (see HTTPRoute filter above).
+							Deferred: true,
 						},
 					})
 				}

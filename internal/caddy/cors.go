@@ -195,6 +195,9 @@ func (p *corsPlan) routes(base caddyhttp.Match, handlers []caddyhttp.Handler) []
 		Handler: headers.HandlerName("headers"),
 		Response: &headers.RespHeaderOps{
 			HeaderOps: &headers.HeaderOps{Set: p.response},
+			// Deferred: the CORS filter is a response header operation and
+			// must win over whatever the upstream itself sends.
+			Deferred: true,
 		},
 	})
 	corsHandlers = append(corsHandlers, handlers...)
