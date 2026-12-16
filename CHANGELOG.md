@@ -7,6 +7,9 @@
   `linux/amd64`, `ubuntu-24.04-arm` for `linux/arm64`), digests merged into a
   single multi-arch index tagged with `appVersion`, `sha-<commit>` and `latest`,
   then Trivy, build provenance attestation and a GHCR retention policy.
+  Tags are write-once: `sha-<commit>`, the `appVersion` alias and `latest` are
+  only pushed when they do not exist yet, so a re-run never re-points a tag a
+  chart release or a running pod already resolves to.
 - The default `image.repository` moves to
   `ghcr.io/brdelphus/caddy-gateway-controller`. The old `caddy-gateway` package
   was created by a PAT login, so the workflow's `GITHUB_TOKEN` is refused there

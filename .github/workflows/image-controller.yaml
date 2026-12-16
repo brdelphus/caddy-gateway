@@ -140,42 +140,45 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Read image version
-        id: version
+      - name: Resolve immutable tags
+        id: tags
         run: |
-          # The chart pins the controller by appVersion, so the image tag follows
-          # it: one place to bump, no tag drifting away from the chart.
           APP_VERSION=$(grep '^appVersion:' chart/Chart.yaml | awk '{print $2}' | tr -d '"')
           if [ -z "$APP_VERSION" ]; then
             echo "appVersion missing from chart/Chart.yaml" >&2
             exit 1
           fi
-          echo "version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
-          echo "sha=sha-$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
-
-      - name: Docker metadata
-        id: meta
-        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.6.0
-        with:
-          images: ${{ env.IMAGE }}
-          tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=raw,value=${{ steps.version.outputs.version }}
-            type=raw,value=${{ steps.version.outputs.sha }}
+          SHORT=$(git rev-parse --short=7 HEAD)
+          args=()
+          # A published tag is never rewritten: `latest` and the version alias
+          # would silently change what a chart release points at, and the sha
+          # tag would stop identifying one build. Republishing the same version
+          # therefore means bumping it.
+          for t in "sha-$SHORT" "$APP_VERSION" latest; do
+            if docker buildx imagetools inspect "$IMAGE:$t" >/dev/null 2>&1; then
+              echo "::warning::tag $t is already published; leaving it untouched"
+            else
+              args+=(-t "$IMAGE:$t")
+            fi
+          done
+          printf 'args=%s\n' "${args[*]}" >> "$GITHUB_OUTPUT"
+          printf 'pin=sha-%s\n' "$SHORT" >> "$GITHUB_OUTPUT"
 
       - name: Create and push multi-arch manifest
         id: index
         working-directory: /tmp/digests
         run: |
-          # imagetools writes progress to stderr and the digest without a
-          # "digest:" label, so read it back from the published tag instead.
-          docker buildx imagetools create \
-            $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-            $(printf '${{ env.IMAGE }}@sha256:%s ' *)
-          digest=$(docker buildx imagetools inspect "$IMAGE:${{ steps.version.outputs.version }}" \
+          args="${{ steps.tags.outputs.args }}"
+          if [ -n "$args" ]; then
+            # shellcheck disable=SC2086 # tag args are word-split on purpose
+            docker buildx imagetools create $args $(printf '${{ env.IMAGE }}@sha256:%s ' *)
+          fi
+          # imagetools prints the digest bare, so read it back from the tag this
+          # run is pinned to.
+          digest=$(docker buildx imagetools inspect "$IMAGE:${{ steps.tags.outputs.pin }}" \
             --format '{{json .Manifest.Digest}}' | jq -r .)
-          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
-          echo "pushed ${digest}"
+          printf 'digest=%s\n' "$digest" >> "$GITHUB_OUTPUT"
+          echo "published ${{ steps.tags.outputs.pin }} at ${digest}"
 
       - name: Run Trivy vulnerability scanner
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
