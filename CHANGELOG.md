@@ -1,3 +1,14 @@
+## Helm chart 0.2.88 (16-12-2026)
+
+#### Documentation
+
+- Dashboard panels say it out loud: Caddy rebuilds its metrics registry on every
+  config reload, and the controller reloads the data plane on any Gateway or
+  route change, so `caddy_http_*` and `caddy_layer4_*` counters restart from
+  zero (the `caddy_http_*` series even disappear until the next request). The
+  rate-based panels are unaffected; the absolute counters mean "since the last
+  reload".
+
 ## Helm chart 0.2.87 (16-12-2026)
 
 #### Improvements

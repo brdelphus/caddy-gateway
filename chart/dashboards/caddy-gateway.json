@@ -1082,7 +1082,7 @@
       "id": 20,
       "type": "timeseries",
       "title": "Requisições HTTP por handler/servidor",
-      "description": "Servidor HTTP do data plane. O data plane não tem `per_host`: só handler e servidor (o controller gera o config sem a opção metrics).",
+      "description": "Servidor HTTP do data plane. O data plane não tem `per_host`: só handler e servidor (o controller gera o config sem a opção metrics). Contadores zeram a cada reload do data plane.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1349,7 +1349,7 @@
       "id": 25,
       "type": "timeseries",
       "title": "Conexões L4 novas por segundo",
-      "description": "Cada série é um upstream do layer4 — é o TCP/UDP forward do Gateway aparecendo em métrica.",
+      "description": "Cada série é um upstream do layer4 — o TCP/UDP forward do Gateway em métrica. rate() absorve o reset de contador que acontece a cada reload do data plane.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -1467,7 +1467,7 @@
       "id": 27,
       "type": "table",
       "title": "Upstreams L4 — total e ativas",
-      "description": "Total acumulado e conexões abertas por upstream do layer4.",
+      "description": "Total acumulado e conexões abertas por upstream do layer4. ATENÇÃO: o Caddy recria o registry de métricas a cada reload de config e o controller recarrega o data plane em toda mudança de Gateway/rota — estes contadores zeram no reload. Use os painéis de rate para série temporal.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
