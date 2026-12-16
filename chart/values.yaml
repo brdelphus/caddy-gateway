@@ -242,8 +242,8 @@ metrics:
 # The sidecar has no FOLDER_ANNOTATION, so the dashboard lands in General.
 grafanaDashboards:
   enabled: false
-  namespace: ""                 # defaults to the release namespace
-  labels: {}                    # e.g. { grafana_dashboard: "1" } is added already
+  namespace: "" # defaults to the release namespace
+  labels: {} # e.g. { grafana_dashboard: "1" } is added already
 
 podAnnotations: {}
 
@@ -361,7 +361,7 @@ dataPlane:
       namespace: monitoring
       interval: 30s
       scrapeTimeout: ""
-      labels: {}                # e.g. { release: kube-prometeus }
+      labels: {} # e.g. { release: kube-prometeus }
     prometheus:
       serviceAccount:
         # Required for the scrape to be authorized (only when the proxy is on).
