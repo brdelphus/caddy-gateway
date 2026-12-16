@@ -315,7 +315,7 @@ dataPlane:
     registry: ghcr.io
     repository: brdelphus/caddy-gateway-dataplane
     # Empty means "use .Chart.AppVersion".
-    tag: "caddy-2.11.9"
+    tag: "caddy-2.11.9-5bc1fc27cf85"
     # IfNotPresent | Always | Never
     pullPolicy: IfNotPresent
 

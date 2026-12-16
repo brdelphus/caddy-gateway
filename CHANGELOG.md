@@ -10,6 +10,16 @@
 
 #### Fixes
 
+- Data plane image rebuilt and its default tag pinned to
+  `caddy-2.11.9-5bc1fc27cf85`: `govulncheck` on the previous `caddy-2.11.9`
+  reported 11 called vulnerabilities in 7 modules (`x/net` 0.62.0,
+  `x/crypto` 0.58.0, `otel` 1.46.0, `klauspost/compress` 1.20.1,
+  `go-chi/chi` 5.4.0). Only the four `go-jose/v3` issues remain; upstream
+  has no fixed release for those yet.
+- Data plane images now also get a `caddy-<version>-<Containerfile sha12>`
+  tag: the bare `caddy-<version>` tag is mutable, and rebuilding it leaves
+  nodes serving the cached image so the fix never lands.
+
 ---
 
 ## Caddy Gateway API & Helm Chart Version v0.2.89 (15-12-2026)
