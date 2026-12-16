@@ -223,6 +223,27 @@ metrics:
   # Expose controller-runtime metrics (reconcile counts, queue depth, errors).
   enabled: true
   port: 8080
+  # Prometheus Operator ServiceMonitor for the controller Service. The kps
+  # relabels `job` from the Service name, so the series land under
+  # job="caddy-gateway". Remember the labels your Prometheus selects on.
+  # Example:
+  #   serviceMonitor:
+  #     enabled: true
+  #     labels: { release: kube-prometeus }
+  serviceMonitor:
+    enabled: false
+    namespace: monitoring
+    interval: 30s
+    scrapeTimeout: ""
+    labels: {}
+
+# Grafana dashboard (dashboards/caddy-gateway.json) shipped as a ConfigMap with
+# the grafana_dashboard=1 label the kps sidecar (NAMESPACE=ALL) picks up.
+# The sidecar has no FOLDER_ANNOTATION, so the dashboard lands in General.
+grafanaDashboards:
+  enabled: false
+  namespace: ""                 # defaults to the release namespace
+  labels: {}                    # e.g. { grafana_dashboard: "1" } is added already
 
 podAnnotations: {}
 
@@ -326,6 +347,28 @@ dataPlane:
   # Example: ["run", "--config", "/etc/caddy/caddy.json", "--adapter", "json"]
   args:
     - run
+
+  # Data plane metrics. The admin API listens on :2019 with no auth of its own,
+  # so the scrape goes through kube-rbac-proxy (port 2021, TLS + bearer token)
+  # and the Prometheus ServiceAccount gets a Role with `get` on the virtual
+  # caddy/config resource. The headless Service is named
+  # "<dataplane>-dataplane-metrics" because `job` comes from the Service name
+  # and "<dataplane>-metrics" would collide with the ingress-caddy job.
+  metrics:
+    enabled: false
+    serviceMonitor:
+      enabled: false
+      namespace: monitoring
+      interval: 30s
+      scrapeTimeout: ""
+      labels: {}                # e.g. { release: kube-prometeus }
+    prometheus:
+      serviceAccount:
+        # Required for the scrape to be authorized (only when the proxy is on).
+        name: ""
+        namespace: monitoring
+    # The proxy serves a cert-manager certificate: self-signed for the cluster.
+    tlsInsecureSkipVerify: true
 
   # Data plane replicas. More than one needs service.exposure loadBalancer or
   # nodePort; with hostPort two pods on the same node would fight for the port.

@@ -1,0 +1,96 @@
+{{- if and .Values.dataPlane.enabled .Values.dataPlane.metrics.enabled }}
+{{- $dp := include "caddy-gateway.dataPlaneName" . }}
+{{- $proxy := .Values.dataPlane.admin.rbacProxy }}
+{{- $ns := include "caddy-gateway.namespace" . }}
+# Headless service for the data plane metrics endpoint. With kube-rbac-proxy on
+# it points at the proxy port (2021), so the admin API stays behind a
+# SubjectAccessReview; the Role below is what lets the Prometheus ServiceAccount
+# through. Named "<dataplane>-dataplane-metrics" on purpose: the kps relabels
+# `job` from the Service name, and "<dataplane>-metrics" would collide with the
+# ingress-caddy job of the same name.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ printf "%s-dataplane-metrics" $dp }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "caddy-gateway.dataPlaneLabels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  clusterIP: None
+  selector:
+    {{- include "caddy-gateway.dataPlaneSelectorLabels" . | nindent 4 }}
+  ports:
+    - name: admin
+      port: {{ if $proxy.enabled }}{{ $proxy.port }}{{ else }}{{ .Values.dataPlane.admin.port }}{{ end }}
+      targetPort: {{ if $proxy.enabled }}admin{{ else }}caddy-admin{{ end }}
+      protocol: TCP
+{{- if and $proxy.enabled .Values.dataPlane.metrics.prometheus.serviceAccount.name }}
+---
+# kube-rbac-proxy asks the API server "may this user get caddy/config?", the same
+# virtual resource the controller has create on. A GET scrape needs `get`.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ printf "%s-metrics-scrape" $dp }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "caddy-gateway.dataPlaneLabels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["caddy/config"]
+    resourceNames: [{{ $dp | quote }}]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ printf "%s-metrics-scrape" $dp }}
+  namespace: {{ $ns }}
+  labels:
+    {{- include "caddy-gateway.dataPlaneLabels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.dataPlane.metrics.prometheus.serviceAccount.name }}
+    namespace: {{ default $ns .Values.dataPlane.metrics.prometheus.serviceAccount.namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ printf "%s-metrics-scrape" $dp }}
+{{- end }}
+{{- if .Values.dataPlane.metrics.serviceMonitor.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ printf "%s-dataplane-metrics" $dp }}
+  namespace: {{ .Values.dataPlane.metrics.serviceMonitor.namespace | default $ns }}
+  labels:
+    {{- include "caddy-gateway.dataPlaneLabels" . | nindent 4 }}
+    {{- with .Values.dataPlane.metrics.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "caddy-gateway.dataPlaneSelectorLabels" . | nindent 6 }}
+  namespaceSelector:
+    matchNames:
+      - {{ $ns }}
+  endpoints:
+    - port: admin
+      path: /metrics
+      interval: {{ .Values.dataPlane.metrics.serviceMonitor.interval }}
+      {{- with .Values.dataPlane.metrics.serviceMonitor.scrapeTimeout }}
+      scrapeTimeout: {{ . }}
+      {{- end }}
+      {{- if $proxy.enabled }}
+      scheme: https
+      bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+      tlsConfig:
+        insecureSkipVerify: {{ .Values.dataPlane.metrics.tlsInsecureSkipVerify }}
+      {{- else }}
+      scheme: http
+      {{- end }}
+{{- end }}
+{{- end }}

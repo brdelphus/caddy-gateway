@@ -1,3 +1,26 @@
+## Helm chart 0.2.87 (16-12-2026)
+
+#### Improvements
+
+- Metrics can now be scraped by a Prometheus Operator. `metrics.serviceMonitor`
+  renders a ServiceMonitor for the controller Service (`job="caddy-gateway"`,
+  port `metrics` 8080, `/metrics`, http).
+- Data plane scrape through kube-rbac-proxy: `dataPlane.metrics.enabled` adds a
+  headless Service named `<dataplane>-dataplane-metrics` pointing at the proxy
+  port (2021, or the admin port when the proxy is disabled) plus a Role with
+  `get` on the virtual `caddy/config` resource (resourceName = data plane name)
+  bound to `dataPlane.metrics.prometheus.serviceAccount`. The scrape therefore
+  keeps the admin API behind a SubjectAccessReview — a `GET /metrics` is
+  authorized by that `get`, the same virtual resource the controller holds
+  `create` on. `dataPlane.metrics.serviceMonitor` sets scheme https,
+  `bearerTokenFile` and `tlsConfig.insecureSkipVerify`.
+  The Service is deliberately not called `<dataplane>-metrics`: the
+  kube-prometheus-stack relabels `job` from the Service name and that name
+  would collide with the ingress-caddy job.
+- Grafana dashboard `dashboards/caddy-gateway.json` (34 panels: controller
+  reconciles/workqueue/API server + data plane HTTP and layer4 TCP/UDP) shipped
+  as a ConfigMap when `grafanaDashboards.enabled` is true.
+
 ## Caddy Gateway API & Helm Chart Version v0.2.90 (16-12-2026)
 
 #### Improvements

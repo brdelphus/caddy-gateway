@@ -1,0 +1,16 @@
+{{- if .Values.grafanaDashboards.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "caddy-gateway.fullname" . }}-dashboard
+  namespace: {{ .Values.grafanaDashboards.namespace | default (include "caddy-gateway.namespace" .) }}
+  labels:
+    {{- include "caddy-gateway.labels" . | nindent 4 }}
+    grafana_dashboard: "1"
+    {{- with .Values.grafanaDashboards.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+data:
+  caddy-gateway.json: |-
+{{ .Files.Get "dashboards/caddy-gateway.json" | indent 4 }}
+{{- end }}
