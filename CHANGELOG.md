@@ -1,3 +1,21 @@
+## Helm chart 0.2.90 (16-12-2026)
+
+#### Security
+
+- The data plane image (`caddy-2.11.9-41fc0af63ca6`) replaces the EOL
+  `go-jose/v3` line with a backport fork,
+  `github.com/brdelphus/go-jose/v3 v3.0.6` (CBC-HMAC empty ciphertext panic,
+  stack exhaustion on deeply nested JSON, nil/empty verification keys) — the
+  three advisories with no fix upstream in v3 (v3.0.5 is the last tag). The
+  vulnerable code paths are only reached through `pki`/ACME or JWT auth, none
+  of which the chart configures, but the binary no longer carries them.
+- The image base is upgraded at build time (`apk upgrade --no-cache`): the
+  pinned `caddy:2.11.9` layers had 14 advisories with published fixes
+  (libcrypto3/libssl3, busybox, zlib). Trivy now reports 0 vulnerabilities and
+  `govulncheck -mode=binary` reports no affected symbols.
+- Builds pull their bases from `mirror.gcr.io` instead of `docker.io`: Docker
+  Hub refuses anonymous pulls from GitHub Actions runner IPs.
+
 ## Helm chart 0.2.89 (16-12-2026)
 
 #### Improvements
