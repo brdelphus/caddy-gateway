@@ -27,6 +27,14 @@ ARG OTEL_VERSION=v1.47.0
 ARG COMPRESS_VERSION=v1.20.2
 ARG CHI_VERSION=v5.5.0
 
+# go-jose v3 is EOL: the last tag upstream is v3.0.5 and the three advisories
+# (CVE-2026-116585/116586/116587) were only fixed on the v4 line. Caddy 2.11.9
+# still pulls v3 in through caddypki -> smallstep/certificates v0.30.2 ->
+# go.step.sm/crypto. Upstream's v3 branch already carries the RSA JWK DoS
+# backport; the others are backported in our fork, tagged v3.0.6:
+#   https://github.com/brdelphus/go-jose/releases/tag/v3.0.6
+ARG JOSE_VERSION=v3.0.6
+
 FROM docker.io/library/caddy:${CADDY_VERSION}-builder@${CADDY_BUILDER_HASH} AS builder
 
 ARG CADDY_L4_VERSION
@@ -37,6 +45,7 @@ ARG X_CRYPTO_VERSION
 ARG OTEL_VERSION
 ARG COMPRESS_VERSION
 ARG CHI_VERSION
+ARG JOSE_VERSION
 
 RUN set -eux; \
     set -- --with github.com/mholt/caddy-l4@${CADDY_L4_VERSION}; \
@@ -54,7 +63,8 @@ RUN set -eux; \
         --replace go.opentelemetry.io/otel/trace=go.opentelemetry.io/otel/trace@${OTEL_VERSION} \
         --replace go.opentelemetry.io/otel/sdk/log=go.opentelemetry.io/otel/sdk/log@${OTEL_VERSION} \
         --replace github.com/klauspost/compress=github.com/klauspost/compress@${COMPRESS_VERSION} \
-        --replace github.com/go-chi/chi/v5=github.com/go-chi/chi/v5@${CHI_VERSION}; \
+        --replace github.com/go-chi/chi/v5=github.com/go-chi/chi/v5@${CHI_VERSION} \
+        --replace github.com/go-jose/go-jose/v3=github.com/brdelphus/go-jose/v3@${JOSE_VERSION}; \
     XCADDY_SETCAP=0 \
     XCADDY_SUDO=0 \
     xcaddy build "$@"; \
@@ -63,6 +73,12 @@ RUN set -eux; \
     if [ -n "${MIRROR_VERSION}" ]; then ./caddy list-modules | grep -q http.handlers.request_mirror; fi
 
 FROM docker.io/library/caddy:${CADDY_VERSION}@${CADDY_HASH}
+
+# The pinned Caddy base image is not rebuilt when Alpine ships advisories, so a
+# stale pin carries them: at this pin it had openssl (libcrypto3/libssl3
+# 3.5.9-r0), busybox/ssl_client and zlib fixes already published. Upgrading the
+# base packages here keeps the data plane off them without waiting for upstream.
+RUN apk upgrade --no-cache
 
 COPY --from=builder /usr/bin/caddy /usr/bin/caddy
 
