@@ -94,6 +94,23 @@ directory` when the volume is missing. The referenced Issuer (default
 
 ## Install
 
+### From the chart repository
+
+Every chart version bump is released to GitHub Pages:
+
+```sh
+helm repo add caddy-gateway https://brdelphus.github.io/caddy-gateway
+helm repo update caddy-gateway
+helm install caddy-gateway caddy-gateway/caddy-gateway -n caddy-system --create-namespace
+```
+
+The controller and data plane images are built by GitHub Actions from this fork
+and published to GHCR (`ghcr.io/brdelphus/caddy-gateway` and
+`ghcr.io/brdelphus/caddy-gateway-dataplane`). The controller tag follows
+`appVersion`; the data plane tag carries the `caddy.Containerfile` hash.
+
+### From a local checkout
+
 Controller plus data plane in a fresh namespace:
 
 ```sh

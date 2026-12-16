@@ -11,6 +11,9 @@ on:
   push:
     tags:
       - "*"
+      # chart-releaser tags the chart as <chart-name>-<chart-version>; those are
+      # not application releases and must not trigger goreleaser.
+      - "!caddy-gateway-*"
 
 env:
   ACR_REGISTRY_NAME: containerbutler # example: "myRegistry" .azurecr.io

@@ -1,0 +1,85 @@
+name: Release Helm Chart
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - chart/**
+      - .github/workflows/release-chart.yaml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: helm-release
+  cancel-in-progress: false # queue, don't cancel — every release must complete
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push to gh-pages branch, create GitHub Releases
+      pages: write
+      id-token: write
+
+    steps:
+      - name: Harden the runner (Audit all outbound calls)
+        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - name: Code checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # chart-releaser needs full history to detect changes
+
+      - name: Configure Git
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          CHART_NAME=$(grep '^name:' chart/Chart.yaml | awk '{print $2}')
+          CHART_VERSION=$(grep '^version:' chart/Chart.yaml | awk '{print $2}')
+          CURRENT_TAG="${CHART_NAME}-${CHART_VERSION}"
+
+          # CHANGELOG.md headings look like: "## Helm chart 0.2.88 (16-12-2026)"
+          awk "/^## Helm chart ${CHART_VERSION}( |\$)/{found=1; next} found && /^## /{exit} found{print}" CHANGELOG.md \
+            | sed '/^---$/d' \
+            | sed '/^$/N;/^\n$/d' \
+            > /tmp/release-notes.md
+
+          # Fallback if version not found in changelog
+          if [ ! -s /tmp/release-notes.md ]; then
+            echo "No changelog entry found for chart ${CHART_VERSION}." > /tmp/release-notes.md
+          fi
+
+          PREV_TAG=$(git tag -l "${CHART_NAME}-*" --sort=-v:refname | grep -v "^${CURRENT_TAG}$" | head -1)
+          if [ -n "$PREV_TAG" ]; then
+            echo "" >> /tmp/release-notes.md
+            echo "**Full diff:** [\`${PREV_TAG}...${CURRENT_TAG}\`](https://github.com/${{ github.repository }}/compare/${PREV_TAG}...${CURRENT_TAG})" >> /tmp/release-notes.md
+          fi
+
+          cat /tmp/release-notes.md
+          echo "CHART_TAG=${CURRENT_TAG}" >> "$GITHUB_ENV"
+
+      - name: Run chart-releaser
+        uses: helm/chart-releaser-action@v1.7.0
+        with:
+          charts_dir: chart
+          skip_existing: true
+        env:
+          CR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Attach release notes
+        run: gh release edit "$CHART_TAG" --notes-file /tmp/release-notes.md
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
