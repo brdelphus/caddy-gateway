@@ -35,7 +35,7 @@ ARG CHI_VERSION=v5.5.0
 #   https://github.com/brdelphus/go-jose/releases/tag/v3.0.6
 ARG JOSE_VERSION=v3.0.6
 
-FROM docker.io/library/caddy:${CADDY_VERSION}-builder@${CADDY_BUILDER_HASH} AS builder
+FROM mirror.gcr.io/library/caddy:${CADDY_VERSION}-builder@${CADDY_BUILDER_HASH} AS builder
 
 ARG CADDY_L4_VERSION
 ARG CORAZA_VERSION
@@ -72,7 +72,7 @@ RUN set -eux; \
     if [ -n "${CORAZA_VERSION}" ]; then ./caddy list-modules | grep -q http.handlers.waf; fi; \
     if [ -n "${MIRROR_VERSION}" ]; then ./caddy list-modules | grep -q http.handlers.request_mirror; fi
 
-FROM docker.io/library/caddy:${CADDY_VERSION}@${CADDY_HASH}
+FROM mirror.gcr.io/library/caddy:${CADDY_VERSION}@${CADDY_HASH}
 
 # The pinned Caddy base image is not rebuilt when Alpine ships advisories, so a
 # stale pin carries them: at this pin it had openssl (libcrypto3/libssl3
