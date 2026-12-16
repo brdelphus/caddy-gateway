@@ -3,6 +3,25 @@ entries:
   caddy-gateway:
   - apiVersion: v2
     appVersion: v0.2.90
+    created: "2026-12-16T18:24:13.3029316Z"
+    description: A Helm chart for the Caddy Kubernetes Gateway API controller
+    digest: 7ba758407cd0eb706edee023e4fd85af933dacb94a2666bad22752a56e9ff81d
+    home: https://github.com/butlergroup/caddy-gateway
+    icon: https://caddyserver.com/resources/images/caddy-logo.svg
+    keywords:
+    - caddy
+    - gateway-api
+    - ingress
+    - kubernetes
+    name: caddy-gateway
+    sources:
+    - https://github.com/butlergroup/caddy-gateway
+    type: application
+    urls:
+    - https://github.com/brdelphus/caddy-gateway/releases/download/caddy-gateway-0.2.89/caddy-gateway-0.2.89.tgz
+    version: 0.2.89
+  - apiVersion: v2
+    appVersion: v0.2.90
     created: "2026-12-16T18:05:01.466929054Z"
     description: A Helm chart for the Caddy Kubernetes Gateway API controller
     digest: 926e2578feb27cc1867160c2ef1e3eb266ef4d4052c3ce4cfe566c37a3b078aa
@@ -20,4 +39,4 @@ entries:
     urls:
     - https://github.com/brdelphus/caddy-gateway/releases/download/caddy-gateway-0.2.88/caddy-gateway-0.2.88.tgz
     version: 0.2.88
-generated: "2026-12-16T18:05:01.46693231Z"
+generated: "2026-12-16T18:24:13.302941835Z"
