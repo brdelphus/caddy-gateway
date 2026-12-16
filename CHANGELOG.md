@@ -1,3 +1,23 @@
+## Helm chart 0.2.89 (16-12-2026)
+
+#### Improvements
+
+- The controller image is now built and published by GitHub Actions
+  (`image-controller.yaml`): one native runner per platform (`ubuntu-latest` for
+  `linux/amd64`, `ubuntu-24.04-arm` for `linux/arm64`), digests merged into a
+  single multi-arch index tagged with `appVersion`, `sha-<commit>` and `latest`,
+  then Trivy, build provenance attestation and a GHCR retention policy.
+- The default `image.repository` moves to
+  `ghcr.io/brdelphus/caddy-gateway-controller`. The old `caddy-gateway` package
+  was created by a PAT login, so the workflow's `GITHUB_TOKEN` is refused there
+  with `permission_denied: read_package`; the package Actions creates is public,
+  so both images the chart uses now pull without a secret and
+  `imagePullSecrets` can stay empty.
+- The chart is published to `gh-pages` by `release-chart.yaml`
+  (chart-releaser + `helm/chart-releaser-action`), so it can be installed
+  straight from the repository:
+  `helm repo add caddy-gateway https://brdelphus.github.io/caddy-gateway`.
+
 ## Helm chart 0.2.88 (16-12-2026)
 
 #### Documentation

@@ -71,11 +71,11 @@ directory` when the volume is missing. The referenced Issuer (default
    load balancer controller, either install one (MetalLB, kube-vip, k3s
    servicelb) or patch the Service status by hand.
 
-4. **Pull credentials for the images.** The controller package
-   `ghcr.io/brdelphus/caddy-gateway` is private, so an anonymous pull answers
-   `401 Unauthorized` and the pod sits in `ErrImagePull`. The data plane package
-   `ghcr.io/brdelphus/caddy-gateway-dataplane` is public and pulls without
-   credentials. Create the pull secret **in the release namespace** (a secret in
+4. **Pull credentials for the images.** Both packages this fork publishes
+   (`ghcr.io/brdelphus/caddy-gateway-controller` and
+   `ghcr.io/brdelphus/caddy-gateway-dataplane`) are public, so an anonymous pull
+   works and `imagePullSecrets` can stay empty. If you mirror them into a private
+   registry, create the pull secret **in the release namespace** (a secret in
    another namespace does nothing) and pass it by name:
 
    ```sh
@@ -105,9 +105,10 @@ helm install caddy-gateway caddy-gateway/caddy-gateway -n caddy-system --create-
 ```
 
 The controller and data plane images are built by GitHub Actions from this fork
-and published to GHCR (`ghcr.io/brdelphus/caddy-gateway` and
+and published to GHCR (`ghcr.io/brdelphus/caddy-gateway-controller` and
 `ghcr.io/brdelphus/caddy-gateway-dataplane`). The controller tag follows
-`appVersion`; the data plane tag carries the `caddy.Containerfile` hash.
+`appVersion` (plus `sha-<commit>` and `latest`); the data plane tag carries the
+`caddy.Containerfile` hash.
 
 ### From a local checkout
 
@@ -264,7 +265,7 @@ The table below is the quick reference.
 | `controller.dataPlaneAccess.serviceAccount.{name,namespace}`                          | empty                                                                             | When `controller.enabled=false`, bind that ServiceAccount to a Role granting `create` on `caddy/config` in this namespace.       |
 | `gatewayClass.create` / `.name`                                                       | `true` / `caddy`                                                                  | GatewayClass toggle and name.                                                                                                    |
 | `leaderElection.enabled` / `.leaseName`                                               | `true` / `657d83d7.caddyserver.com`                                               | `--leader-elect` and the lease granted in the Role.                                                                              |
-| `image.registry` / `.repository` / `.tag`                                             | `ghcr.io` / `brdelphus/caddy-gateway` / `v0.2.81`                                 | Controller image (multi-arch, private → set `imagePullSecrets`).                                                                 |
+| `image.registry` / `.repository` / `.tag`                                             | `ghcr.io` / `brdelphus/caddy-gateway-controller` / `v0.2.90`                      | Controller image (multi-arch, public).                                                                                           |
 | `certManager.*`                                                                       | `enabled: true`, `issuerName: caddy`                                              | Client certificate for the controller (CSI volume).                                                                              |
 | `internalCA.enabled` / `.issuerName`                                                  | `false` / `""` (= `certManager.issuerName`)                                       | Chart creates the `selfSigned` Issuer → CA Certificate → `ca` Issuer chain instead of expecting one.                             |
 | `internalCA.duration` / `.renewBefore`                                                | `87600h` / `8760h`                                                                | Lifetime and renewal window of that internal CA.                                                                                 |
@@ -312,11 +313,14 @@ is how the controller discovers the pod's endpoints, so it stays as ClusterIP
 while the ports are bound on the node. It also needs `dataPlane.replicaCount: 1`,
 `strategy: Recreate` and a PodSecurity level that allows hostPort.
 
-Note on image tags: `ghcr.io/brdelphus/caddy-gateway` publishes `latest` and the
-tag matching `appVersion` (`v0.2.81`), both as multi-arch manifests
-(`linux/amd64` + `linux/arm64`). The tags left over from the old build loop
-(`v0.2.7x-*-arm64`) were removed, so overriding `image.tag` with one of them
-leaves the pod in `ImagePullBackOff`.
+Note on image tags: `ghcr.io/brdelphus/caddy-gateway-controller` publishes
+`latest`, the tag matching `appVersion` (`v0.2.90`) and `sha-<commit>`, all as
+multi-arch manifests (`linux/amd64` + `linux/arm64`). The old `caddy-gateway`
+package stopped at `v0.2.90` and is not written to any more (its versions were
+created by a PAT login, and the Actions token is refused there with
+`permission_denied: read_package`); the leftover `v0.2.7x-*-arm64` tags were
+removed, so overriding `image.tag` with one of them leaves the pod in
+`ImagePullBackOff`.
 
 ## Verified
 

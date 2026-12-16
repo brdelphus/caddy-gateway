@@ -27,7 +27,7 @@ on:
         default: true
 
 env:
-  IMAGE: ghcr.io/${{ github.repository_owner }}/caddy-gateway
+  IMAGE: ghcr.io/${{ github.repository_owner }}/caddy-gateway-controller
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 jobs:
@@ -199,6 +199,6 @@ jobs:
       - name: GHCR retention policy
         uses: actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55 # v5.0.0
         with:
-          package-name: caddy-gateway
+          package-name: caddy-gateway-controller
           package-type: container
           min-versions-to-keep: 81

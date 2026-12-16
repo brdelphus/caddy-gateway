@@ -87,21 +87,25 @@ controller:
       namespace: ""
 
 image:
-  # Controller image, published by this fork for linux/amd64 and linux/arm64:
-  #   ghcr.io/brdelphus/caddy-gateway:v0.2.89  (and :latest)
+  # Controller image, built by this fork's GitHub Actions for linux/amd64 and
+  # linux/arm64 and published to GHCR:
+  #   ghcr.io/brdelphus/caddy-gateway-controller:v0.2.90  (plus :sha-<commit>,
+  #   :latest). The package is created by the workflow's GITHUB_TOKEN, so it is
+  #   public; the old `caddy-gateway` package was created by a PAT login and the
+  #   Actions token is refused there with `permission_denied: read_package`.
   # The upstream images live in a private ACR; nothing else on ghcr.io carries a
   # version this chart is tested against.
   registry: ghcr.io
-  repository: brdelphus/caddy-gateway
+  repository: brdelphus/caddy-gateway-controller
   tag: "v0.2.90"
   # IfNotPresent | Always | Never
   pullPolicy: IfNotPresent
 
-# Secrets used to pull the controller image. The `caddy-gateway` package is
-# private, so an anonymous pull fails with `401 Unauthorized` and the pod sits in
-# ErrImagePull; the secret has to exist in the release namespace, not only where
-# you created it. The data plane package (`caddy-gateway-dataplane`) is public
-# and does not need it.
+# Secrets used to pull the images, when the registry needs credentials. Both
+# packages this fork publishes (controller and data plane) are public, so an
+# anonymous pull works and this can stay empty. If you push them somewhere
+# private, the secret has to exist in the release namespace, not only where you
+# created it.
 #   kubectl create secret docker-registry ghcr -n <namespace> \
 #     --docker-server=ghcr.io --docker-username=<user> --docker-password=<PAT>
 # Example:
