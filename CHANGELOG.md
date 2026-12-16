@@ -1,3 +1,17 @@
+## Caddy Gateway API & Helm Chart Version v0.2.90 (16-12-2026)
+
+#### Improvements
+
+- Rebuilt with Go 1.27.5 and refreshed `golang.org/x/*` modules
+  (`x/net` 0.65.0, `x/crypto` 0.62.0, `x/text` 0.45.0, `x/sys` 0.51.0).
+  The v0.2.89 image still carried six called vulnerabilities in
+  `x/net` 0.58.0 (HTTP/2 trailer memory exhaustion, httpcommon parsing)
+  plus the Go 1.27.0 standard library issues; `govulncheck` is clean now.
+
+#### Fixes
+
+---
+
 ## Caddy Gateway API & Helm Chart Version v0.2.89 (15-12-2026)
 
 #### Fixes

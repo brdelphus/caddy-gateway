@@ -93,7 +93,7 @@ image:
   # version this chart is tested against.
   registry: ghcr.io
   repository: brdelphus/caddy-gateway
-  tag: "v0.2.89"
+  tag: "v0.2.90"
   # IfNotPresent | Always | Never
   pullPolicy: IfNotPresent
 
