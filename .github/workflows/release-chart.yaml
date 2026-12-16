@@ -74,12 +74,20 @@ jobs:
       - name: Run chart-releaser
         uses: helm/chart-releaser-action@v1.7.0
         with:
-          charts_dir: chart
+          # chart-releaser treats the directory as a container of charts and
+          # looks for <dir>/<chart>/Chart.yaml. Point it at the repo root: the
+          # chart lives in chart/, not in chart/<name>/.
+          charts_dir: .
           skip_existing: true
         env:
           CR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Attach release notes
-        run: gh release edit "$CHART_TAG" --notes-file /tmp/release-notes.md
+        run: |
+          if gh release view "$CHART_TAG" >/dev/null 2>&1; then
+            gh release edit "$CHART_TAG" --notes-file /tmp/release-notes.md
+          else
+            echo "release ${CHART_TAG} was not published in this run; nothing to annotate"
+          fi
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
