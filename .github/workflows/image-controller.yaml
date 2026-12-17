@@ -170,8 +170,13 @@ jobs:
         run: |
           args="${{ steps.tags.outputs.args }}"
           if [ -n "$args" ]; then
+            # One digest per platform, each file named by its digest.
+            digests=()
+            for f in *; do
+              digests+=("${{ env.IMAGE }}@sha256:$f")
+            done
             # shellcheck disable=SC2086 # tag args are word-split on purpose
-            docker buildx imagetools create $args $(printf '${{ env.IMAGE }}@sha256:%s ' *)
+            docker buildx imagetools create $args "${digests[@]}"
           fi
           # imagetools prints the digest bare, so read it back from the tag this
           # run is pinned to.
