@@ -57,6 +57,18 @@ jobs:
             | sed '/^$/N;/^\n$/d' \
             > /tmp/release-notes.md
 
+          # The same version usually ships two sections: the Helm chart one and the
+          # controller/API one ("## Caddy Gateway API & Helm Chart Version vX").
+          # The chart release note has to carry both, otherwise the controller
+          # changes never reach the release page.
+          awk "/^## Caddy Gateway API & Helm Chart Version v${CHART_VERSION}( |\$)/{found=1; next} found && /^## /{exit} found{print}" CHANGELOG.md \
+            | sed '/^---$/d' \
+            | sed '/^$/N;/^\n$/d' \
+            > /tmp/api-notes.md
+          if [ -s /tmp/api-notes.md ]; then
+            { echo "## Controller / data plane v${CHART_VERSION}"; echo ""; cat /tmp/api-notes.md; echo ""; } >> /tmp/release-notes.md
+          fi
+
           # Fallback if version not found in changelog
           if [ ! -s /tmp/release-notes.md ]; then
             echo "No changelog entry found for chart ${CHART_VERSION}." > /tmp/release-notes.md
