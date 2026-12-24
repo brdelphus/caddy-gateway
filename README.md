@@ -1,30 +1,29 @@
 [![](https://img.shields.io/badge/license-AGPL_3.0-blue.svg)](https://opensource.org/license/agpl-v3)
-[![CodeQL](https://github.com/butlergroup/caddy-gateway/actions/workflows/github-code-scanning/codeql/badge.svg)](https://github.com/butlergroup/caddy-gateway/actions/workflows/github-code-scanning/codeql)
-[![Build & Release Gateway](https://github.com/butlergroup/caddy-gateway/actions/workflows/release.yaml/badge.svg)](https://github.com/butlergroup/caddy-gateway/actions/workflows/release.yaml)
-[![Tests/CI](https://github.com/butlergroup/caddy-gateway/actions/workflows/ci.yaml/badge.svg)](https://github.com/butlergroup/caddy-gateway/actions/workflows/ci.yaml)
-[![Dependabot Updates](https://github.com/butlergroup/caddy-gateway/actions/workflows/dependabot/dependabot-updates/badge.svg)](https://github.com/butlergroup/caddy-gateway/actions/workflows/dependabot/dependabot-updates)
-[![Go Report Card](https://goreportcard.com/badge/github.com/butlergroup/caddy-gateway)](https://goreportcard.com/report/github.com/butlergroup/caddy-gateway)
-[![OSV-Scanner](https://github.com/butlergroup/caddy-gateway/actions/workflows/osv-scanner.yml/badge.svg)](https://github.com/butlergroup/caddy-gateway/actions/workflows/osv-scanner.yml)
-[![Snyk Security-Monitored](https://img.shields.io/badge/Snyk%20Security-Monitored-purple)](https://app.snyk.io/share/784f6fef-6aaf-47ed-81ba-99e05b854665)
-[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/12894/badge)](https://www.bestpractices.dev/projects/12894)
-[![Scorecard supply-chain security](https://github.com/butlergroup/caddy-gateway/actions/workflows/scorecard.yml/badge.svg)](https://github.com/butlergroup/caddy-gateway/actions/workflows/scorecard.yml)
-[![Microsoft Defender For Devops](https://github.com/butlergroup/caddy-gateway/actions/workflows/defender-for-devops.yml/badge.svg)](https://github.com/butlergroup/caddy-gateway/actions/workflows/defender-for-devops.yml)
-[![Coverage Status](https://coveralls.io/repos/github/butlergroup/caddy-gateway/badge.svg?branch=master)](https://coveralls.io/github/butlergroup/caddy-gateway?branch=master)
-[![Feature Requests](https://img.shields.io/github/issues/butlergroup/caddy-gateway/feature-request.svg)](https://github.com/butlergroup/caddy-gateway/issues?q=is%3Aopen+is%3Aissue+label%3Aenhancement)
-[![Bugs](https://img.shields.io/github/issues/butlergroup/caddy-gateway/bug.svg)](https://github.com/butlergroup/caddy-gateway/issues?utf8=✓&q=is%3Aissue+is%3Aopen+label%3Abug)
+[![CodeQL](https://github.com/brdelphus/caddy-gateway/actions/workflows/codeql.yaml/badge.svg)](https://github.com/brdelphus/caddy-gateway/actions/workflows/codeql.yaml)
+[![Tests/CI](https://github.com/brdelphus/caddy-gateway/actions/workflows/ci.yaml/badge.svg)](https://github.com/brdelphus/caddy-gateway/actions/workflows/ci.yaml)
+[![Build & Release Gateway](https://github.com/brdelphus/caddy-gateway/actions/workflows/release.yaml/badge.svg)](https://github.com/brdelphus/caddy-gateway/actions/workflows/release.yaml)
+[![Release Chart](https://github.com/brdelphus/caddy-gateway/actions/workflows/release-chart.yaml/badge.svg)](https://github.com/brdelphus/caddy-gateway/actions/workflows/release-chart.yaml)
+[![Data plane image](https://github.com/brdelphus/caddy-gateway/actions/workflows/caddy.yaml/badge.svg)](https://github.com/brdelphus/caddy-gateway/actions/workflows/caddy.yaml)
+[![OSV-Scanner](https://github.com/brdelphus/caddy-gateway/actions/workflows/osv-scanner.yml/badge.svg)](https://github.com/brdelphus/caddy-gateway/actions/workflows/osv-scanner.yml)
+[![Scorecard supply-chain security](https://github.com/brdelphus/caddy-gateway/actions/workflows/scorecard.yml/badge.svg)](https://github.com/brdelphus/caddy-gateway/actions/workflows/scorecard.yml)
+[![Go Report Card](https://goreportcard.com/badge/github.com/brdelphus/caddy-gateway)](https://goreportcard.com/report/github.com/brdelphus/caddy-gateway)
+[![Open issues](https://img.shields.io/github/issues/brdelphus/caddy-gateway.svg)](https://github.com/brdelphus/caddy-gateway/issues)
 
 # Caddy Gateway
 
 Implementation of the [Kubernetes](https://kubernetes.io) [Gateway API](https://gateway-api.sigs.k8s.io/)
 utilizing [Caddy](https://caddyserver.com/) as the underlying web server.
 
-## Notes on this fork
+A fork of [butlergroup/caddy-gateway](https://github.com/butlergroup/caddy-gateway), maintained by
+[brdelphus](https://github.com/brdelphus) and running my own clusters — the k3s fleet at home and the
+Void/ARM nodes. Everything here is tested against Gateway API v1.7.0 before it lands, dependencies
+and Caddy are kept current, and CVEs are treated as work, not as a backlog.
 
-- Created to update dependencies and include the latest version of Caddy during builds
-- Several security scanners have been added to the repo to ensure any issues are found quickly
-- Will be maintained (dependencies/packages updated & CVEs addressed in a timely manner, etc.)
+If you want the upstream project (with its own release cadence and support), go there — this repo is
+my working fork: it carries the features I actually need, the chart I actually deploy and the images
+I actually run. Issues and PRs are welcome, but they land on my schedule.
 
-### What this fork adds
+## What this fork adds
 
 Besides the upstream controller, this fork programs and advertises the Gateway API features below and
 ships a Helm chart that installs the controller together with a Caddy data plane wired for it.
@@ -86,10 +85,6 @@ the GHCR package. Those untagged versions are the children of the manifest list:
 leaves `latest` resolving to manifests that no longer exist and pulls fail with
 `manifest unknown`. When pruning a package, keep the tagged version and every digest listed by
 `podman manifest inspect <image>:<tag>`.
-
-## Sponsorship/Donation
-
-Sponsorships/Donations are happily accepted via Github Sponsors, or via Storj at 0x6E86f2734372ee559E62e6AB04Edc2b0455A86bF
 
 ## Description
 
@@ -337,16 +332,8 @@ Learn how to start contributing on the [Contributing Guidline](CONTRIBUTING.md).
 
 ## Terms of Service
 
-Please read our [Terms of Service](https://github.com/butlergroup/caddy-gateway/blob/master/terms-of-service.md) before using our software. Violators of these Terms are not supported by the community or contributors.
+Please read the [Terms of Service](./terms-of-service.md) before using this software.
 
 ## Privacy Policy
 
-Please also read our [Privacy Policy](https://github.com/butlergroup/caddy-gateway/blob/master/privacy-policy.md) to understand how we handle your personal information.
-
-## Contact
-
-Have questions or suggestions? Reach out to us at dev@butlergroup.net. Thank you and happy coding! :)
-
-## Star History
-
-[![Star History Chart](https://api.star-history.com/chart?repos=butlergroup/caddy-gateway&type=date&legend=top-left&sealed_token=Cfh-tC0M8aFxFCXQi09XXJSk_Gtht8OsT1aIXNO0qxwyG7kGIqKGS9YrCYVoaN3W0lSMf1PAzwF_oWAjN0mGlycjUJ9McTxvRRElPYpytcD07ZwuL-qCrQ)](https://www.star-history.com/?type=date&repos=butlergroup%2Fcaddy-gateway)
+Please also read the [Privacy Policy](./privacy-policy.md) to understand how your information is handled.
