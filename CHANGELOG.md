@@ -1,3 +1,17 @@
+## Helm chart 0.2.91 (28-12-2026)
+
+#### Security
+
+- The admin API proxy defaults to `quay.io/brancz/kube-rbac-proxy:v0.23.1`
+  instead of `v0.17.1`. The old pin was a 2024 build: Trivy reports 58
+  HIGH/CRITICAL findings on the arm64 image (Go stdlib plus dependency CVEs
+  with published fixes), and the new release — Go 1.27.3 plus refreshed
+  modules — brings that down to 6. No flag or config change: every arg the
+  chart passes (`--secure-listen-address`, `--upstream`, `--tls-cert-file`,
+  `--tls-private-key-file`, `--client-ca-file`, `--config-file`,
+  `--tls-reload-interval`) still exists in the new build, and the config
+  block is already in the current `authorization.resourceAttributes` format.
+
 ## Helm chart 0.2.90 (16-12-2026)
 
 #### Security

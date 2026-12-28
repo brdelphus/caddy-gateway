@@ -402,7 +402,7 @@ dataPlane:
       # Option A: true  — admin API only reachable with a SubjectAccessReview.
       # Option B: false — admin API open inside the cluster (development only).
       enabled: true
-      image: quay.io/brancz/kube-rbac-proxy:v0.17.1
+      image: quay.io/brancz/kube-rbac-proxy:v0.23.1
       port: 2021
       # Serving certificate for the proxy. With certManager.enabled the chart
       # mounts a csi.cert-manager.io volume (server auth); otherwise point
